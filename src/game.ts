@@ -1463,6 +1463,7 @@ export class RocheGame {
   }
 
   private requestRestart(): void {
+    if (this.adInFlight) return;
     if (this.sector > 1 || this.score > 150) {
       this.openConfirmModal('RESTART FROM LV 1?', 'Your current run progress will be reset.', () => {
         if (!this.inIntro && !this.dead) crazy.gameplayStop();
@@ -2610,7 +2611,7 @@ export class RocheGame {
   }
 
   private toggleUserPause(): void {
-    if (this.inIntro || this.dead) return;
+    if (this.inIntro || this.dead || this.adInFlight) return;
     if (this.userPaused) {
       this.userPaused = false;
       this.paused = false;
