@@ -235,7 +235,7 @@ export class RocheGame {
           resizeTo: wrap,
           backgroundColor: 0x050814,
           antialias: true,
-          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          resolution: Math.min(window.devicePixelRatio || 1, window.matchMedia?.('(pointer: coarse)').matches ? 1.5 : 2),
           autoDensity: true,
         }),
         this.loadTextures(),
@@ -549,6 +549,7 @@ export class RocheGame {
   }
 
   private startNewRun(showIntro = false): void {
+    this.flushPendingRewards(true, true);
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'none';
     this.paused = false;
@@ -838,6 +839,7 @@ export class RocheGame {
     });
     card.querySelectorAll<HTMLButtonElement>('.hangar-buy').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (this.adInFlight) return;
         this.flushPendingRewards(true);
         const id = btn.dataset.meta as keyof typeof this.saveStats.metaRanks;
         const res = buyMetaUpgrade(id);
@@ -863,6 +865,7 @@ export class RocheGame {
       });
     });
     card.querySelector('#btn-hangar-back')!.addEventListener('click', () => {
+      if (this.adInFlight) return;
       if (returnMode === 'pause') {
         this.userPaused = false;
         this.paused = false;
@@ -2499,7 +2502,7 @@ export class RocheGame {
       this.runMidgameAd(() => this.beginNextLevel(nextCfg, '+5 💎 CLEAR BONUS', '#fde047'));
     });
     wrap.querySelector('#btn-sector-hangar')!.addEventListener('click', () => {
-      if (performance.now() < this.modalLockUntil) return;
+      if (this.adInFlight || performance.now() < this.modalLockUntil) return;
       this.showHangarOverlay('sector', nextCfg);
     });
 
@@ -2712,12 +2715,12 @@ export class RocheGame {
       });
     });
     wrap.querySelector('#btn-gameover-hangar')!.addEventListener('click', () => {
-      if (performance.now() < this.modalLockUntil) return;
+      if (this.adInFlight || performance.now() < this.modalLockUntil) return;
       this.startNewRun(true);
       this.showHangarOverlay();
     });
     wrap.querySelector('#btn-restart-one')!.addEventListener('click', () => {
-      if (performance.now() < this.modalLockUntil) return;
+      if (this.adInFlight || performance.now() < this.modalLockUntil) return;
       this.startNewRun(false);
     });
     this.modalBox.innerHTML = '';
