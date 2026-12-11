@@ -1696,16 +1696,23 @@ export class RocheGame {
       const e1 = this.entities.get(id1);
       const e2 = this.entities.get(id2);
       if (!e1 || !e2) return;
+      const handleMineHit = (mine: EntityBase, target: EntityBase) => {
+        this.destroyEntity(mine.id);
+        const tPos = target.body.translation();
+        if (target.kind === 'planet') {
+          const pe = target as PlanetEntity;
+          if (this.playerMass >= pe.spec.massReq) {
+            this.damagePlanet(pe, 25, tPos.x, tPos.y);
+          }
+        } else if (this.playerMass >= target.massScore * 0.96) {
+          target.hp -= 35;
+          if (target.hp <= 0) this.absorbEntity(target);
+        }
+      };
       if (e1.kind === 'mine' && e2.kind !== 'shard' && e2.kind !== 'mine') {
-        e2.hp -= 35;
-        this.destroyEntity(e1.id);
-        if (e2.kind === 'planet') this.damagePlanet(e2 as PlanetEntity, 25, e2.body.translation().x, e2.body.translation().y);
-        else if (e2.hp <= 0) this.absorbEntity(e2);
+        handleMineHit(e1, e2);
       } else if (e2.kind === 'mine' && e1.kind !== 'shard' && e1.kind !== 'mine') {
-        e1.hp -= 35;
-        this.destroyEntity(e2.id);
-        if (e1.kind === 'planet') this.damagePlanet(e1 as PlanetEntity, 25, e1.body.translation().x, e1.body.translation().y);
-        else if (e1.hp <= 0) this.absorbEntity(e1);
+        handleMineHit(e2, e1);
       }
     });
 
