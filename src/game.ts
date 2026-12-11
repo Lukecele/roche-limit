@@ -1554,7 +1554,7 @@ export class RocheGame {
         const d = Math.hypot(dx, dy);
         let dirX = 0;
         let dirY = 0;
-        if (d < 520 + (this.sector - 1) * 70) {
+        if (d < Math.min(1150, 520 + (this.sector - 1) * 12)) {
           if (ent.massScore > this.playerMass * 1.1) {
             dirX = dx / (d || 1);
             dirY = dy / (d || 1);
