@@ -733,11 +733,12 @@ export class RocheGame {
     const card = document.createElement('div');
     card.className = 'intro-card';
     const hasSavedRun = !!this.saveStats.activeRun;
+    const savedDiff: DifficultyMode = this.saveStats.activeRun?.difficulty || 'easy';
     const rawLv = Number(this.saveStats.activeRun?.level || (this.saveStats.maxSector > 1 ? this.saveStats.maxSector : 0));
     const resumeLv = Number.isFinite(rawLv) && rawLv >= 1 ? Math.min(MAX_GALAXY_LEVEL, Math.floor(rawLv)) : 0;
     const contBtn =
       resumeLv >= 1 && (hasSavedRun || resumeLv > 1)
-        ? `<button class="btn-restart" id="btn-continue-max" style="padding:14px 24px;">CONTINUE LV ${resumeLv}</button>`
+        ? `<button class="btn-restart" id="btn-continue-max" style="padding:14px 24px;">CONTINUE LV ${resumeLv}${hasSavedRun ? ` • ${DIFFICULTIES[savedDiff].label}` : ''}</button>`
         : '';
     const isSkinUnlocked = (s: CoreSkin) =>
       (!s.unlockPlanets || this.saveStats.planetsTotal >= s.unlockPlanets) &&
@@ -810,7 +811,7 @@ export class RocheGame {
     });
     card.querySelector('#btn-start-game')!.addEventListener('click', () => {
       if (this.saveStats.activeRun) {
-        this.openConfirmModal('START NEW RUN AT LV 1?', `Overwrite saved checkpoint (LV ${resumeLv})?`, () => {
+        this.openConfirmModal('START NEW RUN AT LV 1?', `Overwrite saved checkpoint (LV ${resumeLv} • ${DIFFICULTIES[savedDiff].label})?`, () => {
           this.beginFromIntro(1, false);
         });
         return;
@@ -1007,7 +1008,7 @@ export class RocheGame {
     if (startLevel > 1 || (useSavedRun && !!this.saveStats.activeRun)) {
       const savedRun = this.saveStats.activeRun;
       if (savedRun && savedRun.level === startLevel) {
-        this.difficulty = savedRun.difficulty || this.saveStats.difficulty || 'easy';
+        this.difficulty = savedRun.difficulty || 'easy';
         this.mutRanks = this.diffCfg.noMutations ? {} : { ...savedRun.mutRanks };
         this.mutTimers = {};
         if (this.diffCfg.timedMutations) {
