@@ -445,6 +445,9 @@ export class RocheGame {
 
     window.addEventListener('keydown', (e) => {
       this.keysDown.add(e.code);
+      if (!this.inIntro && !this.paused && !this.dead) {
+        audio.startMusic();
+      }
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyW' && document.fullscreenElement) {
         e.preventDefault();
         return;
@@ -506,7 +509,11 @@ export class RocheGame {
     this.dead = false;
     this.inIntro = showIntro;
     if (!showIntro) {
-      this.saveStats = clearActiveCheckpoint();
+      if (this.sector !== 1 || this.playerHp <= 0) {
+      this.startNewRun(false);
+      return;
+    }
+    this.saveStats = clearActiveCheckpoint();
       this.saveStats = incrementRuns();
       crazy.gameplayStart();
     } else {
@@ -838,6 +845,10 @@ export class RocheGame {
       }
       const cfg = buildLevelConfig(startLevel);
       this.beginNextLevel(cfg, `CHECKPOINT LV ${startLevel}`, '#facc15');
+      return;
+    }
+    if (this.sector !== 1 || this.playerHp <= 0) {
+      this.startNewRun(false);
       return;
     }
     this.saveStats = clearActiveCheckpoint();
@@ -1360,10 +1371,12 @@ export class RocheGame {
     this.updateRocheWells(dt);
     this.updateAiAndMagnet(dt);
     this.updateMoonlets(dt);
+    if (this.paused || this.dead) return;
 
     this.world.step(this.eventQueue);
     this.enforceAllArenaBounds();
     this.handleCollisions();
+    if (this.paused || this.dead) return;
     this.updatePlanetContacts();
 
     this.spawnTimer += dt;
@@ -1423,7 +1436,7 @@ export class RocheGame {
       const dist = Math.hypot(dx, dy);
 
       if (dist > pe.radius + 4 && dist < wellR) {
-        const pull = (1 - dist / wellR) * 95;
+        const pull = (1 - dist / wellR) * 260;
         this.playerBody.setLinvel(
           { x: curVel.x + (dx / dist) * pull * dt, y: curVel.y + (dy / dist) * pull * dt },
           true,
@@ -1463,7 +1476,8 @@ export class RocheGame {
           const ev = ent.body.linvel();
           const pull = (1 - dist / wellR) * 80;
           ent.body.setLinvel({ x: ev.x + (dx / dist) * pull * dt, y: ev.y + (dy / dist) * pull * dt }, true);
-          if (ent.kind === 'asteroid' && dist < pe.radius * 1.18) {
+          if (ent.kind === 'asteroid' && dist < pe.radius + ent.radius + 14) {
+            this.particles.burst(ePos.x, ePos.y, 10, 140, 0x38bdf8, 0.7);
             this.destroyEntity(ent.id);
             for (let i = 0; i < 2; i++) {
               const ang = Math.random() * Math.PI * 2;
@@ -1479,6 +1493,7 @@ export class RocheGame {
   private updatePlanetContacts(): void {
     const pPos = this.playerBody.translation();
     for (const pe of this.planets) {
+      if (this.paused || this.dead) break;
       if (this.playerMass < pe.spec.massReq) continue;
       const bPos = pe.body.translation();
       const dist = Math.hypot(pPos.x - bPos.x, pPos.y - bPos.y);
@@ -1539,7 +1554,7 @@ export class RocheGame {
       this.particles.burst(bPos.x, bPos.y, 22, 300, 0xf43f5e, 1.1);
       if (d < blastR) {
         this.playerBody.setLinvel({ x: (dx / d) * 340, y: (dy / d) * 340 }, true);
-        this.takeDamage(12);
+        this.takeDamage(Math.round(12 + this.sector * 0.16));
         audio.shatter(0.6);
         this.toast('BOSS PULSE WAVE! DODGE THE RED RING', '#f43f5e');
       }
@@ -1916,6 +1931,7 @@ export class RocheGame {
     });
 
     for (const id of queue) {
+      if (this.paused || this.dead) break;
       const ent = this.entities.get(id);
       if (!ent) continue;
 
@@ -2150,7 +2166,6 @@ export class RocheGame {
     this.resizePlayerCollider();
     this.spawnFloatText(wx, wy - 12, `GRAV COLLAPSE! (${cleared})`, 0xe879f9);
     this.toast(`GRAVITY COLLAPSE: ${cleared} BODIES ABSORBED!`, '#c084fc');
-    if (this.xp >= this.xpNeed) this.levelUp();
   }
 
   private takeDamage(amount: number): void {
@@ -2493,8 +2508,7 @@ export class RocheGame {
     });
     wrap.querySelector('#btn-gameover-hangar')!.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
-      this.dead = false;
-      this.inIntro = true;
+      this.startNewRun(true);
       this.showHangarOverlay();
     });
     wrap.querySelector('#btn-restart-one')!.addEventListener('click', () => {

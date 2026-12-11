@@ -33,6 +33,9 @@ class AudioEngine {
   setForcedMute(muted: boolean) {
     this.forcedMute = muted;
     this.syncMusicGain();
+    if (!muted && this.isEnabled() && !this.musicTimer && this.ctx) {
+      this.startMusic();
+    }
   }
 
   isForcedMuted(): boolean {

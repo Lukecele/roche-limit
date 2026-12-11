@@ -33,6 +33,7 @@ class CrazyBridge {
   private initialized = false;
   private user: CgUser | null = null;
   private accountAvailable = false;
+  private gameplayActive = false;
 
   async init(onMuteChange?: (muted: boolean) => void): Promise<void> {
     // Also honor ?muteAudio=true query param for local CrazyGames QA testing
@@ -127,12 +128,16 @@ class CrazyBridge {
   }
 
   gameplayStart(): void {
+    if (this.gameplayActive) return;
+    this.gameplayActive = true;
     try {
       this.sdk?.game?.gameplayStart?.();
     } catch {}
   }
 
   gameplayStop(): void {
+    if (!this.gameplayActive) return;
+    this.gameplayActive = false;
     try {
       this.sdk?.game?.gameplayStop?.();
     } catch {}
