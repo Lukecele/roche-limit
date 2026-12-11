@@ -346,6 +346,7 @@ export class RocheGame {
     this.hudCrystals = document.getElementById('hud-crystals')!;
     this.hudCrystals.addEventListener('click', () => {
       if (this.inIntro || this.dead || this.paused) return;
+      this.clearActiveInputs();
       this.userPaused = true;
       this.paused = true;
       crazy.gameplayStop();
@@ -366,6 +367,7 @@ export class RocheGame {
 
     document.getElementById('btn-hud-hangar')!.addEventListener('click', () => {
       if (this.inIntro || this.dead || this.paused) return;
+      this.clearActiveInputs();
       this.userPaused = true;
       this.paused = true;
       crazy.gameplayStop();
@@ -509,11 +511,7 @@ export class RocheGame {
     this.dead = false;
     this.inIntro = showIntro;
     if (!showIntro) {
-      if (this.sector !== 1 || this.playerHp <= 0) {
-      this.startNewRun(false);
-      return;
-    }
-    this.saveStats = clearActiveCheckpoint();
+      this.saveStats = clearActiveCheckpoint();
       this.saveStats = incrementRuns();
       crazy.gameplayStart();
     } else {
@@ -823,8 +821,12 @@ export class RocheGame {
   private beginFromIntro(startLevel = 1, useSavedRun = false): void {
     if (!this.inIntro) return;
     this.inIntro = false;
-    this.saveStats = incrementRuns();
     audio.startMusic();
+    if (startLevel === 1 && !useSavedRun && (this.sector !== 1 || this.playerHp <= 0)) {
+      this.startNewRun(false);
+      return;
+    }
+    this.saveStats = incrementRuns();
     if (startLevel > 1 || (useSavedRun && !!this.saveStats.activeRun)) {
       const savedRun = this.saveStats.activeRun;
       if (savedRun && savedRun.level === startLevel) {
@@ -845,10 +847,6 @@ export class RocheGame {
       }
       const cfg = buildLevelConfig(startLevel);
       this.beginNextLevel(cfg, `CHECKPOINT LV ${startLevel}`, '#facc15');
-      return;
-    }
-    if (this.sector !== 1 || this.playerHp <= 0) {
-      this.startNewRun(false);
       return;
     }
     this.saveStats = clearActiveCheckpoint();
@@ -1378,6 +1376,7 @@ export class RocheGame {
     this.handleCollisions();
     if (this.paused || this.dead) return;
     this.updatePlanetContacts();
+    if (this.paused || this.dead) return;
 
     this.spawnTimer += dt;
     if (this.spawnTimer > 1.3) {
@@ -2424,6 +2423,7 @@ export class RocheGame {
       crazy.gameplayStart();
       return;
     }
+    this.clearActiveInputs();
     this.userPaused = true;
     this.paused = true;
     crazy.gameplayStop();
