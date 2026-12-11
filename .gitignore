@@ -5,5 +5,4 @@ dist/
 *.zip
 *.bak
 crazygames-store-assets/
-.vercel
 .env*.local

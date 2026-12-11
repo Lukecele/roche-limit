@@ -128,6 +128,7 @@ void main() {
 export function createGravityWellMesh(radiusPx: number, colorRGB: [number, number, number], rocheRatio = 0.44): {
   mesh: Mesh<Geometry, Shader>;
   update: (timeSec: number) => void;
+  destroy: () => void;
 } {
   const geo = new Geometry({
     attributes: {
@@ -161,6 +162,10 @@ export function createGravityWellMesh(radiusPx: number, colorRGB: [number, numbe
     mesh,
     update: (timeSec: number) => {
       shader.resources.wellUniforms.uniforms.uTime = timeSec;
+    },
+    destroy: () => {
+      mesh.destroy({ children: true });
+      geo.destroy();
     },
   };
 }

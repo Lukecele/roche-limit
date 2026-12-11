@@ -98,14 +98,27 @@ export function loadSave(): SaveStats {
     const ranks = (m?.hull || 0) + (m?.mass || 0) + (m?.boost || 0) + (m?.magnet || 0) + (m?.orbiter || 0) + (m?.blaze || 0);
     return (s.crystals || 0) + ranks * 50 + (s.activeRun ? 10 : 0);
   };
+  const localEmpty =
+    !local ||
+    ((local.runs || 0) === 0 &&
+      (local.crystals || 0) === 0 &&
+      (local.planetsTotal || 0) === 0 &&
+      !local.activeRun &&
+      metaWeight(local) <= 0);
+  const cloudPopulated =
+    !!cloud &&
+    ((cloud.runs || 0) > 0 ||
+      (cloud.crystals || 0) > 0 ||
+      (cloud.planetsTotal || 0) > 0 ||
+      !!cloud.activeRun ||
+      metaWeight(cloud) > 0);
   const preferCloud = cloud
-    ? !local
+    ? !local || (localEmpty && cloudPopulated)
       ? true
       : localTs === 0 && cloudTs === 0
         ? metaWeight(cloud) >= metaWeight(local)
         : cloudTs >= localTs
     : false;
-  const chosenMeta = preferCloud ? cMeta || lMeta : lMeta || cMeta;
   const merged: SaveStats = {
     bestScore: Math.max(local?.bestScore || 0, cloud?.bestScore || 0),
     bestMass: Math.max(18, local?.bestMass || 0, cloud?.bestMass || 0),
@@ -114,12 +127,12 @@ export function loadSave(): SaveStats {
     runs: Math.max(local?.runs || 0, cloud?.runs || 0),
     crystals: preferCloud ? (cloud?.crystals ?? local?.crystals ?? 0) : (local?.crystals ?? cloud?.crystals ?? 0),
     metaRanks: {
-      hull: chosenMeta?.hull || 0,
-      mass: chosenMeta?.mass || 0,
-      boost: chosenMeta?.boost || 0,
-      magnet: chosenMeta?.magnet || 0,
-      orbiter: chosenMeta?.orbiter || 0,
-      blaze: chosenMeta?.blaze || 0,
+      hull: Math.max(lMeta?.hull || 0, cMeta?.hull || 0),
+      mass: Math.max(lMeta?.mass || 0, cMeta?.mass || 0),
+      boost: Math.max(lMeta?.boost || 0, cMeta?.boost || 0),
+      magnet: Math.max(lMeta?.magnet || 0, cMeta?.magnet || 0),
+      orbiter: Math.max(lMeta?.orbiter || 0, cMeta?.orbiter || 0),
+      blaze: Math.max(lMeta?.blaze || 0, cMeta?.blaze || 0),
     },
     onboardingDone: !!(local?.onboardingDone || cloud?.onboardingDone),
     selectedSkin: (preferCloud ? cloud?.selectedSkin || local?.selectedSkin : local?.selectedSkin || cloud?.selectedSkin) || 'ice',

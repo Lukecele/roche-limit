@@ -59,7 +59,7 @@ interface FloatTextItem {
 interface PlanetEntity extends EntityBase {
   kind: 'planet';
   spec: PlanetSpec;
-  well: { mesh: Mesh<any, any>; update: (t: number) => void };
+  well: { mesh: Mesh<any, any>; update: (t: number) => void; destroy: () => void };
   label: Text;
   crackRing: Graphics;
   ringGold?: Graphics;
@@ -175,6 +175,10 @@ export class RocheGame {
   private rewardedCount = 0;
   private pendingCrystals = 0;
   private pendingPlanets = 0;
+  private hudSyncAccum = 0;
+  private minimapAccum = 0;
+  private lastAutoSaveAt = 0;
+  private hangarCooldownTimer: number | null = null;
 
   // Cached HUD refs
   private hudSector!: HTMLElement;
@@ -461,7 +465,10 @@ export class RocheGame {
       this.pointerActive = true;
     });
 
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
       if (document.visibilityState === 'visible') audio.setPageHidden(false);
       audio.startMusic();
       if (e.pointerType === 'touch') {
@@ -489,10 +496,7 @@ export class RocheGame {
       if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
-      this.keysDown.add(e.code);
-      if (!this.inIntro && !this.paused && !this.dead) {
-        audio.startMusic();
-      }
+      if (document.visibilityState === 'visible') audio.setPageHidden(false);
       if (this.inIntro && (e.code === 'Enter' || e.code === 'Space')) {
         if (!document.getElementById('btn-start-game') || document.activeElement?.tagName === 'BUTTON') return;
         e.preventDefault();
@@ -508,15 +512,19 @@ export class RocheGame {
       ) {
         if (document.activeElement?.tagName !== 'INPUT') e.preventDefault();
       }
-      if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        this.spaceDown = true;
-      }
       if (e.code === 'KeyP' && !this.inIntro && !this.dead) {
         if (!this.paused || this.userPaused) {
           this.toggleUserPause();
         }
+        return;
       }
-      if (e.code === 'KeyR' && !this.paused && !this.inIntro && !this.dead) {
+      if (this.inIntro || this.paused || this.dead) return;
+      this.keysDown.add(e.code);
+      audio.startMusic();
+      if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this.spaceDown = true;
+      }
+      if (e.code === 'KeyR') {
         this.requestRestart();
       }
     });
@@ -533,23 +541,35 @@ export class RocheGame {
     };
     window.addEventListener('pagehide', autoSave);
     window.addEventListener('beforeunload', autoSave);
-    const handleWindowHidden = () => {
-      audio.setPageHidden(true);
+    const handleWindowHidden = (isVisibilityHidden: boolean) => {
+      if (isVisibilityHidden || !this.adInFlight) {
+        audio.setPageHidden(true);
+      }
       this.clearActiveInputs();
       autoSave();
-      if (!this.inIntro && !this.dead && !this.paused) {
+      if (!this.inIntro && !this.dead && !this.paused && !this.adInFlight) {
         this.toggleUserPause();
       }
     };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') handleWindowHidden();
+      if (document.visibilityState === 'hidden') handleWindowHidden(true);
       else audio.setPageHidden(false);
     });
-    window.addEventListener('blur', handleWindowHidden);
-    window.addEventListener('focus', () => audio.setPageHidden(false));
+    window.addEventListener('blur', () => handleWindowHidden(false));
+    window.addEventListener('focus', () => {
+      if (document.visibilityState === 'visible') audio.setPageHidden(false);
+    });
+  }
+
+  private clearHangarCooldownTimer(): void {
+    if (this.hangarCooldownTimer !== null) {
+      window.clearTimeout(this.hangarCooldownTimer);
+      this.hangarCooldownTimer = null;
+    }
   }
 
   private startNewRun(showIntro = false): void {
+    this.clearHangarCooldownTimer();
     this.flushPendingRewards(true, true);
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'none';
@@ -563,6 +583,10 @@ export class RocheGame {
       crazy.gameplayStart();
     } else {
       crazy.gameplayStop();
+    }
+    for (const pe of this.planets) {
+      this.wellLayer.removeChild(pe.well.mesh);
+      pe.well.destroy();
     }
     this.entities.clear();
     this.handleToId.clear();
@@ -741,6 +765,7 @@ export class RocheGame {
   }
 
   private showHangarOverlay(returnMode: 'intro' | 'pause' | 'sector' | 'game' = 'intro', nextCfgForSector?: LevelConfig): void {
+    this.clearHangarCooldownTimer();
     this.flushPendingRewards(true, true);
     this.saveStats = loadSave();
     const card = document.createElement('div');
@@ -802,6 +827,7 @@ export class RocheGame {
         window.clearTimeout(safetyTimer);
         this.adInFlight = false;
         audio.setAdMuted(false);
+        if (document.visibilityState === 'visible') audio.setPageHidden(false);
         this.paused = prevPaused;
       };
       const onFail = () => {
@@ -865,8 +891,10 @@ export class RocheGame {
         }
       });
     });
-    card.querySelector('#btn-hangar-back')!.addEventListener('click', () => {
+    const backBtn = card.querySelector<HTMLButtonElement>('#btn-hangar-back')!;
+    backBtn.addEventListener('click', () => {
       if (this.adInFlight) return;
+      this.clearHangarCooldownTimer();
       if (returnMode === 'pause') {
         this.userPaused = false;
         this.paused = false;
@@ -878,11 +906,22 @@ export class RocheGame {
         this.modalBox.style.display = 'none';
         crazy.gameplayStart();
       } else if (returnMode === 'sector' && nextCfgForSector) {
-        this.beginNextLevel(nextCfgForSector, '+5 💎 CLEAR BONUS', '#fde047');
+        backBtn.disabled = true;
+        if (crazy.isSdkReady()) backBtn.textContent = 'LOADING...';
+        this.runMidgameAd(() => this.beginNextLevel(nextCfgForSector, '+5 💎 CLEAR BONUS', '#fde047'));
       } else {
         this.showIntroOverlay();
       }
     });
+    if (crazy.isSdkReady() && this.rewardedCount < 3 && !canReward) {
+      const remainMs = Math.max(100, 60000 - (now - this.lastRewardedAt));
+      this.hangarCooldownTimer = window.setTimeout(() => {
+        this.hangarCooldownTimer = null;
+        if (!this.adInFlight && document.getElementById('btn-reward-crystals')) {
+          this.showHangarOverlay(returnMode, nextCfgForSector);
+        }
+      }, remainMs + 100);
+    }
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
     this.modalBox.appendChild(card);
@@ -1557,11 +1596,19 @@ export class RocheGame {
     this.updateCamera(dt);
     this.drawTrail();
     this.drawEdgeRadar();
-    this.drawMinimap();
+    this.minimapAccum += dt;
+    if (this.minimapAccum >= 0.085) {
+      this.minimapAccum = 0;
+      this.drawMinimap();
+    }
     this.particles.update(dt);
     this.updateFloatTexts(dt);
     this.updateShockwave(dt);
-    this.syncHud();
+    this.hudSyncAccum += dt;
+    if (this.hudSyncAccum >= 0.085) {
+      this.hudSyncAccum = 0;
+      this.syncHud();
+    }
     if (this.xp >= this.xpNeed && !this.paused && !this.dead) {
       this.levelUp();
     }
@@ -2288,7 +2335,7 @@ export class RocheGame {
       }
 
       this.wellLayer.removeChild(pe.well.mesh);
-      pe.well.mesh.destroy({ children: true });
+      pe.well.destroy();
       if (pe.ringGold) {
         this.wellLayer.removeChild(pe.ringGold);
         pe.ringGold.destroy({ children: true });
@@ -2301,6 +2348,7 @@ export class RocheGame {
       this.destroyEntity(pe.id);
       this.spawnFloatText(pos.x, pos.y, `PLANET SHATTERED! +${bonusMass} MASS`, 0xfacc15);
       this.toast(`${pe.spec.name} SHATTERED! +${bonusMass} MASS`, '#f59e0b');
+      this.syncHud();
 
       if (this.planets.length === 0) {
         this.advanceToNextLevel();
@@ -2320,6 +2368,7 @@ export class RocheGame {
       const ePos = ent.body.translation();
       if (Math.hypot(ePos.x - wx, ePos.y - wy) < 520) {
         cleared++;
+        this.devouredCount++;
         this.playerMass += Math.max(1.2, ent.massScore * 0.18);
         this.xp += 5;
         this.score += 70;
@@ -2343,6 +2392,8 @@ export class RocheGame {
     this.shakeAmp = 12;
     if (this.playerHp <= 0) {
       this.triggerGameOver();
+    } else {
+      this.syncHud();
     }
   }
 
@@ -2362,8 +2413,7 @@ export class RocheGame {
   }
 
   private buildMutationDraftGrid(
-    onPicked: (cardId: string, rank: number, color: string, btn: HTMLButtonElement) => void,
-    applyImmediately = true,
+    onPicked: (cardId: string, rank: number, color: string) => void,
   ): HTMLElement {
     const pool = [...this.availableCards()].sort(() => Math.random() - 0.5).slice(0, 3);
     const grid = document.createElement('div');
@@ -2383,15 +2433,13 @@ export class RocheGame {
       `;
       btn.addEventListener('click', () => {
         if (performance.now() < this.modalLockUntil) return;
-        if (applyImmediately) {
-          this.mutRanks[c.id] = rank;
-          if (c.id === 'armor') {
-            this.playerMaxHp += 35;
-            this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 35);
-          }
-          this.syncSkillBar();
+        this.mutRanks[c.id] = rank;
+        if (c.id === 'armor') {
+          this.playerMaxHp += 35;
+          this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 35);
         }
-        onPicked(c.id, rank, c.color, btn);
+        this.syncSkillBar();
+        onPicked(c.id, rank, c.color);
       });
       grid.appendChild(btn);
     }
@@ -2433,7 +2481,7 @@ export class RocheGame {
       this.paused = false;
       crazy.gameplayStart();
       this.toast(`${card.name} RANK ${rank}`, color);
-    }, true);
+    });
     wrap.appendChild(grid);
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
@@ -2516,6 +2564,7 @@ export class RocheGame {
   }
 
   private beginNextLevel(cfg: LevelConfig, bonusMsg: string, color: string): void {
+    this.clearHangarCooldownTimer();
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'none';
     this.paused = false;
@@ -2526,6 +2575,10 @@ export class RocheGame {
     this.planetsCracked = 0;
 
     // Clean full reset of arena debris/caos while preserving player skill tree, level, score & max HP
+    for (const pe of this.planets) {
+      this.wellLayer.removeChild(pe.well.mesh);
+      pe.well.destroy();
+    }
     for (const id of Array.from(this.entities.keys())) this.destroyEntity(id);
     this.handleToId.clear();
     this.planets = [];
@@ -2597,6 +2650,9 @@ export class RocheGame {
 
   private saveProgress(showToast = true): void {
     if (this.inIntro || this.dead || this.betweenLevels) return;
+    const now = Date.now();
+    if (!showToast && now - this.lastAutoSaveAt < 400) return;
+    this.lastAutoSaveAt = now;
     this.flushPendingRewards(true);
     this.saveStats = recordRunProgress(
       this.score,
@@ -3059,6 +3115,7 @@ export class RocheGame {
       window.clearTimeout(safetyTimer);
       this.adInFlight = false;
       audio.setAdMuted(false);
+      if (document.visibilityState === 'visible') audio.setPageHidden(false);
       after();
     };
     const timer = window.setTimeout(() => {

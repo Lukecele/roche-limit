@@ -100,7 +100,7 @@ class AudioEngine {
       window.clearTimeout(this.suspendTimer);
       this.suspendTimer = null;
     }
-    if (this.ctx && this.isEnabled() && !this.pageHidden && !this.adMuted && this.ctx.state === 'suspended') {
+    if (this.ctx && this.isEnabled() && !this.pageHidden && !this.adMuted && this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
     this.syncMasterGain();
@@ -157,7 +157,7 @@ class AudioEngine {
       this.sfxInput = hp;
       this.masterGain = mg;
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
       if (!allowSuspended) return null;
     }
@@ -308,28 +308,6 @@ class AudioEngine {
     };
     osc.start(now);
     osc.stop(now + 0.095);
-  }
-
-  laser() {
-    const ctx = this.ensure();
-    if (!ctx || !this.claimVoice()) return;
-    const now = ctx.currentTime + 0.015;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(540, now);
-    osc.frequency.exponentialRampToValueAtTime(220, now + 0.12);
-    g.gain.setValueAtTime(0, now);
-    g.gain.linearRampToValueAtTime(0.042, now + 0.012);
-    g.gain.linearRampToValueAtTime(0, now + 0.13);
-    osc.connect(g).connect(this.out());
-    osc.onended = () => {
-      osc.disconnect();
-      g.disconnect();
-      this.releaseVoice();
-    };
-    osc.start(now);
-    osc.stop(now + 0.15);
   }
 
   fanfare() {
