@@ -195,38 +195,50 @@ export class RocheGame {
   async start(): Promise<void> {
     this.mountDom();
     try {
-      await crazy.init((sdkMuted) => {
-        audio.setForcedMute(sdkMuted);
-        const btn = document.getElementById('btn-audio') as HTMLButtonElement | null;
-        if (btn) {
-          btn.textContent = sdkMuted ? 'MUTED (CG)' : audio.isEnabled() ? 'AUDIO ON' : 'AUDIO OFF';
-        }
-      });
-      this.saveStats = loadSave();
-      await RAPIER.init();
-
       const wrap = document.getElementById('canvas-wrap')!;
       this.app = new Application();
-      await this.app.init({
-        resizeTo: wrap,
-        backgroundColor: 0x050814,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
-        autoDensity: true,
-      });
-      wrap.appendChild(this.app.canvas);
+      const fontsReady = document.fonts
+        ? Promise.race([
+            Promise.all([
+              document.fonts.load('700 12px "Space Grotesk"'),
+              document.fonts.load('700 10px "JetBrains Mono"'),
+              document.fonts.ready,
+            ]).catch(() => {}),
+            new Promise<void>((r) => setTimeout(r, 600)),
+          ])
+        : Promise.resolve();
 
-      await this.loadTextures();
-      if (document.fonts) {
-        await Promise.race([
-          Promise.all([
-            document.fonts.load('700 12px "Space Grotesk"'),
-            document.fonts.load('700 10px "JetBrains Mono"'),
-            document.fonts.ready,
-          ]).catch(() => {}),
-          new Promise<void>((r) => setTimeout(r, 600)),
-        ]);
-      }
+      await Promise.all([
+        crazy.init(
+          (sdkMuted) => {
+            audio.setForcedMute(sdkMuted);
+            const btn = document.getElementById('btn-audio') as HTMLButtonElement | null;
+            if (btn) {
+              btn.textContent = sdkMuted ? 'MUTED (CG)' : audio.isEnabled() ? 'AUDIO ON' : 'AUDIO OFF';
+            }
+          },
+          () => {
+            this.saveStats = loadSave();
+            this.syncHud();
+            if (this.inIntro && document.getElementById('btn-start-game')) {
+              this.showIntroOverlay();
+            }
+          },
+        ),
+        RAPIER.init(),
+        this.app.init({
+          resizeTo: wrap,
+          backgroundColor: 0x050814,
+          antialias: true,
+          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          autoDensity: true,
+        }),
+        this.loadTextures(),
+        fontsReady,
+      ]);
+
+      this.saveStats = loadSave();
+      wrap.appendChild(this.app.canvas);
 
       this.nebula = new TilingSprite({
         texture: this.textures.nebula,
@@ -469,9 +481,6 @@ export class RocheGame {
 
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) {
-        if ((e.ctrlKey || e.metaKey) && e.code === 'KeyW' && document.fullscreenElement) {
-          e.preventDefault();
-        }
         return;
       }
       this.keysDown.add(e.code);
@@ -491,7 +500,7 @@ export class RocheGame {
         e.code === 'ArrowLeft' ||
         e.code === 'ArrowRight'
       ) {
-        if (!this.paused && !this.dead && !this.inIntro) e.preventDefault();
+        if (document.activeElement?.tagName !== 'INPUT') e.preventDefault();
       }
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         this.spaceDown = true;
@@ -501,7 +510,7 @@ export class RocheGame {
           this.toggleUserPause();
         }
       }
-      if (e.code === 'KeyR' && !this.paused && !this.inIntro) {
+      if (e.code === 'KeyR' && !this.paused && !this.inIntro && !this.dead) {
         this.requestRestart();
       }
     });
@@ -758,9 +767,36 @@ export class RocheGame {
       <div class="crystal-pill">💎 ${this.saveStats.crystals.toLocaleString()} VOID CRYSTALS</div>
       <div class="hangar-grid">${itemsHtml}</div>
       <div class="hangar-footer">
+        ${crazy.isSdkReady() ? '<button class="btn-next-level" id="btn-reward-crystals" style="padding:10px 16px;font-size:12px;">🎬 +15 💎 (AD)</button>' : ''}
         <button class="btn-launch" id="btn-hangar-back">${backLabel}</button>
       </div>
     `;
+    card.querySelector('#btn-reward-crystals')?.addEventListener('click', (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      const prevPaused = this.paused;
+      crazy.requestAd('rewarded', {
+        adStarted: () => {
+          this.paused = true;
+          audio.setAdMuted(true);
+        },
+        adFinished: () => {
+          audio.setAdMuted(false);
+          this.paused = prevPaused;
+          this.saveStats = addCrystals(15);
+          audio.fanfare();
+          this.syncHud();
+          this.toast('+15 💎 REWARD!', '#fde047');
+          this.showHangarOverlay(returnMode, nextCfgForSector);
+        },
+        adError: () => {
+          audio.setAdMuted(false);
+          this.paused = prevPaused;
+          btn.disabled = false;
+          this.toast('AD UNAVAILABLE', '#94a3b8');
+        },
+      });
+    });
     card.querySelectorAll<HTMLButtonElement>('.hangar-buy').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.meta as keyof typeof this.saveStats.metaRanks;
@@ -2187,9 +2223,11 @@ export class RocheGame {
       this.score += pe.spec.massReq * 45;
       const crystalDrop = pe.spec.isBoss ? 15 : 2;
       this.saveStats = addCrystals(crystalDrop);
-      this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, 1, this.buildCheckpointPayload());
+      if (pe.spec.isBoss) {
+        this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, 1, this.buildCheckpointPayload());
+        crazy.happytime();
+      }
       this.resizePlayerCollider();
-      crazy.happytime();
 
       // Shockwave + limited crisp shards (anti-chaos)
       this.triggerShockwave(pos.x, pos.y, 1.0);
@@ -2360,10 +2398,10 @@ export class RocheGame {
     this.clearActiveInputs();
     this.modalLockUntil = performance.now() + 450;
     crazy.gameplayStop();
-    crazy.happytime();
     audio.fanfare();
 
     if (this.sector >= MAX_GALAXY_LEVEL) {
+      crazy.happytime();
       this.saveStats = recordRunProgress(this.score, this.playerMass, MAX_GALAXY_LEVEL, 0, null);
       this.dead = true;
       const win = document.createElement('div');
@@ -2412,7 +2450,7 @@ export class RocheGame {
     launchBtn.textContent = `START LEVEL ${nextLv}`;
     launchBtn.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
-      this.beginNextLevel(nextCfg, '+5 💎 CLEAR BONUS', '#fde047');
+      this.runMidgameAd(() => this.beginNextLevel(nextCfg, '+5 💎 CLEAR BONUS', '#fde047'));
     });
     wrap.querySelector('#btn-sector-hangar')!.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
@@ -2593,10 +2631,12 @@ export class RocheGame {
     `;
     wrap.querySelector('#btn-retry-lv')!.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
-      this.dead = false;
-      this.score = Math.round(this.score * 0.75);
-      const cfg = buildLevelConfig(this.sector);
-      this.beginNextLevel(cfg, 'LEVEL RETRY', '#38bdf8');
+      this.runMidgameAd(() => {
+        this.dead = false;
+        this.score = Math.round(this.score * 0.75);
+        const cfg = buildLevelConfig(this.sector);
+        this.beginNextLevel(cfg, 'LEVEL RETRY', '#38bdf8');
+      });
     });
     wrap.querySelector('#btn-gameover-hangar')!.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
@@ -2922,10 +2962,26 @@ export class RocheGame {
     }
   }
 
+  private runMidgameAd(after: () => void): void {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      audio.setAdMuted(false);
+      after();
+    };
+    crazy.requestAd('midgame', {
+      adStarted: () => {
+        this.paused = true;
+        audio.setAdMuted(true);
+      },
+      adFinished: finish,
+      adError: finish,
+    });
+  }
+
   private openConfirmModal(title: string, msg: string, onConfirm: () => void): void {
     const prevPaused = this.paused;
-    const prevHtml = this.modalBox.innerHTML;
-    const prevDisp = this.modalBox.style.display;
     if (!this.inIntro) {
       this.paused = true;
       if (!this.dead) crazy.gameplayStop();
@@ -2945,15 +3001,18 @@ export class RocheGame {
     wrap.querySelector('#btn-confirm-yes')!.addEventListener('click', () => onConfirm());
     wrap.querySelector('#btn-confirm-no')!.addEventListener('click', () => {
       this.paused = prevPaused;
-      this.modalBox.innerHTML = prevHtml;
-      this.modalBox.style.display = prevDisp;
-      if (this.inIntro) this.showIntroOverlay();
-      else if (this.userPaused) {
+      if (this.inIntro) {
+        this.showIntroOverlay();
+      } else if (this.userPaused) {
         this.userPaused = false;
         this.paused = false;
         this.toggleUserPause();
-      } else if (!prevPaused && !this.dead) {
-        crazy.gameplayStart();
+      } else {
+        this.modalBox.innerHTML = '';
+        this.modalBox.style.display = 'none';
+        if (!prevPaused && !this.dead) {
+          crazy.gameplayStart();
+        }
       }
     });
     this.modalBox.innerHTML = '';

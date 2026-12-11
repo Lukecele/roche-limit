@@ -6,6 +6,7 @@ class AudioEngine {
   private masterGain: GainNode | null = null;
   private enabled = true;
   private forcedMute = false;
+  private adMuted = false;
   private pageHidden = false;
   private combo = 0;
   private lastHit = 0;
@@ -42,12 +43,27 @@ class AudioEngine {
     return this.forcedMute;
   }
 
+  setAdMuted(muted: boolean) {
+    this.adMuted = muted;
+    if (this.ctx) {
+      if (muted) {
+        if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+      } else if (this.isEnabled() && !this.pageHidden && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+    this.syncMusicGain();
+    if (!muted && this.isEnabled() && !this.pageHidden && !this.musicTimer && this.ctx) {
+      this.startMusic();
+    }
+  }
+
   setPageHidden(hidden: boolean) {
     this.pageHidden = hidden;
     if (!this.ctx) return;
     if (hidden) {
       if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
-    } else if (this.isEnabled() && this.ctx.state === 'suspended') {
+    } else if (this.isEnabled() && !this.adMuted && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     this.syncMusicGain();
@@ -56,14 +72,14 @@ class AudioEngine {
   setEnabled(on: boolean) {
     this.enabled = on;
     this.syncMusicGain();
-    if (this.isEnabled() && !this.musicTimer && this.ctx) {
+    if (this.isEnabled() && !this.adMuted && !this.musicTimer && this.ctx) {
       this.startMusic();
     }
   }
 
   private syncMusicGain() {
     if (this.musicMaster && this.ctx) {
-      const active = this.isEnabled() && !this.pageHidden;
+      const active = this.isEnabled() && !this.pageHidden && !this.adMuted;
       this.musicMaster.gain.setTargetAtTime(active ? 0.045 : 0.0, this.ctx.currentTime, 0.15);
     }
   }
@@ -73,7 +89,7 @@ class AudioEngine {
   }
 
   private ensure(): AudioContext | null {
-    if (!this.isEnabled() || this.pageHidden) return null;
+    if (!this.isEnabled() || this.pageHidden || this.adMuted) return null;
     if (!this.ctx) {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;

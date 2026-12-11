@@ -26,18 +26,31 @@ interface CrazySdkV3 {
     settings?: { muteAudio?: boolean };
     addSettingsChangeListener?: (cb: (settings: { muteAudio?: boolean }) => void) => void;
   };
+  ad?: {
+    requestAd: (
+      type: 'midgame' | 'rewarded',
+      callbacks: {
+        adStarted?: () => void;
+        adFinished?: () => void;
+        adError?: (err: unknown) => void;
+      },
+    ) => void;
+  };
 }
 
 class CrazyBridge {
   private sdk: CrazySdkV3 | null = null;
   private initialized = false;
+  private cloudReady = false;
   private user: CgUser | null = null;
   private accountAvailable = false;
   private gameplayActive = false;
   private loadingActive = false;
   private bootStopped = false;
+  private onCloudSync: (() => void) | null = null;
 
-  async init(onMuteChange?: (muted: boolean) => void): Promise<void> {
+  async init(onMuteChange?: (muted: boolean) => void, onCloudSync?: () => void): Promise<void> {
+    this.onCloudSync = onCloudSync || null;
     // Also honor ?muteAudio=true query param for local CrazyGames QA testing
     try {
       const qMute = new URLSearchParams(window.location.search).get('muteAudio');
@@ -69,11 +82,15 @@ class CrazyBridge {
           this.user = await cg.user.getUser();
           cg.user.addAuthListener?.((u) => {
             this.user = u;
+            this.cloudReady = true;
+            this.onCloudSync?.();
           });
         }
       } catch {
         // Guest mode fallback
       }
+      this.cloudReady = true;
+      this.onCloudSync?.();
     };
 
     try {
@@ -119,11 +136,34 @@ class CrazyBridge {
   }
 
   setData(key: string, value: string): void {
-    if (!this.initialized || !this.sdk) return;
+    if (!this.initialized || !this.sdk || !this.cloudReady) return;
     try {
       this.sdk.data.setItem(key, value);
     } catch {
       // Ignore if dataModuleDisabled on standalone preview
+    }
+  }
+
+  isSdkReady(): boolean {
+    return this.initialized && !!this.sdk;
+  }
+
+  requestAd(
+    type: 'midgame' | 'rewarded',
+    callbacks: {
+      adStarted?: () => void;
+      adFinished?: () => void;
+      adError?: (err: unknown) => void;
+    },
+  ): void {
+    if (!this.initialized || !this.sdk?.ad?.requestAd) {
+      callbacks.adError?.({ code: 'adsDisabled' });
+      return;
+    }
+    try {
+      this.sdk.ad.requestAd(type, callbacks);
+    } catch (err) {
+      callbacks.adError?.(err);
     }
   }
 

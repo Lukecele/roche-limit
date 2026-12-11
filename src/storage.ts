@@ -37,6 +37,7 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
 ];
 
 export interface SaveStats {
+  schemaVersion?: number;
   bestScore: number;
   bestMass: number;
   maxSector: number;
@@ -129,6 +130,7 @@ export function loadSave(): SaveStats {
 }
 
 export function writeSave(next: SaveStats): void {
+  next.schemaVersion = 1;
   next.updatedAt = Date.now();
   const payload = JSON.stringify(next);
   try {
