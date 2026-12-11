@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.tmp/
+*.zip
+*.bak
+crazygames-store-assets/
+scripts/

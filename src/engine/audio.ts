@@ -1,0 +1,327 @@
+// Procedural WebAudio engine for ROCHE LIMIT:
+// tension slow-motion charge hum, gravitational slingshot whoosh, kinetic shatter impacts,
+// laser warning zaps, crystal absorption chimes, and roguelike card fanfare.
+
+class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private enabled = true;
+  private forcedMute = false;
+  private combo = 0;
+  private lastHit = 0;
+  private musicTimer: number | null = null;
+  private musicMaster: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
+  private musicStep = 0;
+  private musicLevel = 1;
+  private musicDanger = false;
+  private musicOverdrive = false;
+
+  setMusicState(level: number, danger: boolean, overdrive: boolean) {
+    this.musicLevel = level;
+    this.musicDanger = danger;
+    this.musicOverdrive = overdrive;
+    if (this.musicFilter && this.ctx) {
+      const targetHz = overdrive ? 1320 : danger ? 1020 : 760;
+      this.musicFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.2);
+    }
+  }
+
+  setForcedMute(muted: boolean) {
+    this.forcedMute = muted;
+    this.syncMusicGain();
+  }
+
+  isForcedMuted(): boolean {
+    return this.forcedMute;
+  }
+
+  setEnabled(on: boolean) {
+    this.enabled = on;
+    this.syncMusicGain();
+    if (this.isEnabled() && !this.musicTimer && this.ctx) {
+      this.startMusic();
+    }
+  }
+
+  private syncMusicGain() {
+    if (this.musicMaster && this.ctx) {
+      const active = this.isEnabled();
+      this.musicMaster.gain.setTargetAtTime(active ? 0.065 : 0.0, this.ctx.currentTime, 0.12);
+    }
+  }
+
+  isEnabled(): boolean {
+    return this.enabled && !this.forcedMute;
+  }
+
+  private ensure(): AudioContext | null {
+    if (!this.isEnabled()) return null;
+    if (!this.ctx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return null;
+      this.ctx = new Ctx();
+      const len = Math.floor(this.ctx.sampleRate * 1.4);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  }
+
+  /** Elastic gravitational launch release. */
+  launch(power01: number) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(110 + power01 * 90, now);
+    osc.frequency.exponentialRampToValueAtTime(340 + power01 * 320, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(65, now + 0.34);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1200 + power01 * 1800, now);
+    lp.frequency.exponentialRampToValueAtTime(180, now + 0.34);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    osc.connect(lp).connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  /** Supersonic gravitational slingshot whip around a planet! */
+  slingshot() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(360, now + 0.42);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.45);
+  }
+
+  /** Crunch/shatter impact scaled by collision impulse. */
+  shatter(intensity01: number) {
+    const ctx = this.ensure();
+    if (!ctx || !this.noiseBuf) return;
+    const now = ctx.currentTime;
+    const k = Math.max(0.15, Math.min(1, intensity01));
+
+    // Sub punch
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(160 - k * 70, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 0.2 + k * 0.35);
+    og.gain.setValueAtTime(0.2 + k * 0.2, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.22 + k * 0.35);
+    osc.connect(og).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.6);
+
+    // Rock/hull crunch noise
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1500 - k * 800, now);
+    bp.frequency.exponentialRampToValueAtTime(160, now + 0.25 + k * 0.3);
+    bp.Q.value = 0.85;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.14 + k * 0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.25 + k * 0.3);
+    src.connect(bp).connect(ng).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.6);
+  }
+
+  /** Ascending crystalline pitch on debris absorption combo. */
+  absorb() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastHit < 1.3) this.combo = Math.min(10, this.combo + 1);
+    else this.combo = 0;
+    this.lastHit = now;
+    const scale = [440, 493.88, 554.37, 659.25, 739.99, 880, 987.77, 1108.73, 1318.51, 1479.98, 1760];
+    const f = scale[this.combo];
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 1.25, now + 0.12);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  /** Soft crystalline sparkle pop when sweeping stardust motes. */
+  dustPop(step: number) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const scale = [587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
+    const f = scale[step % scale.length];
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 1.18, now + 0.06);
+    g.gain.setValueAtTime(0.042, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  /** Enemy turret warning/hit zap. */
+  laser() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.13);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  fanfare() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const t0 = now + i * 0.06;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    });
+  }
+
+  /** Low-volume adaptive cosmic synth groove (changes key/tempo by level, tension in danger, bright in overdrive). */
+  startMusic() {
+    const ctx = this.ensure();
+    if (!ctx || this.musicTimer !== null) return;
+
+    if (!this.musicMaster) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 760;
+      const g = ctx.createGain();
+      g.gain.value = this.enabled ? 0.065 : 0.0;
+      g.connect(lp).connect(ctx.destination);
+      this.musicFilter = lp;
+      this.musicMaster = g;
+    }
+
+    // Dm9 -> Bbmaj7 -> C6 -> Am7 base progression, transposed per biome/level
+    const chords = [
+      { bass: 73.42, notes: [220, 261.63, 329.63, 349.23] },
+      { bass: 58.27, notes: [174.61, 220, 293.66, 349.23] },
+      { bass: 65.41, notes: [196, 261.63, 329.63, 440] },
+      { bass: 55.0, notes: [196, 220, 261.63, 329.63] },
+    ];
+    const biomeSemitones = [0, 3, -2, 5, -4, 2, -5, 7];
+
+    const scheduleNext = () => {
+      const lvShift = Math.min(80, (this.musicLevel - 1) * 0.9);
+      const baseMs = 340 - lvShift;
+      const mult = this.musicDanger ? 0.78 : this.musicOverdrive ? 0.84 : 1.0;
+      const delayMs = Math.max(195, Math.round(baseMs * mult));
+      this.musicTimer = window.setTimeout(playTick, delayMs);
+    };
+
+    const playTick = () => {
+      if (this.enabled && this.ctx && this.musicMaster && this.ctx.state !== 'suspended') {
+        const now = this.ctx.currentTime;
+        const bar = Math.floor(this.musicStep / 8) % chords.length;
+        const beat = this.musicStep % 8;
+        const c = chords[bar];
+        const semi = biomeSemitones[(this.musicLevel - 1) % biomeSemitones.length];
+        const pitchMult = Math.pow(2, semi / 12);
+
+        // Warm pad swell at start of each bar
+        if (beat === 0) {
+          c.notes.slice(0, 3).forEach((freq, idx) => {
+            const osc = this.ctx!.createOscillator();
+            const ng = this.ctx!.createGain();
+            osc.type = this.musicDanger && idx === 2 ? 'sawtooth' : idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq * pitchMult, now);
+            osc.detune.setValueAtTime(idx % 2 === 0 ? 4 : -4, now);
+            ng.gain.setValueAtTime(0.001, now);
+            ng.gain.linearRampToValueAtTime(this.musicDanger ? 0.16 : 0.24, now + 0.35);
+            ng.gain.exponentialRampToValueAtTime(0.012, now + 2.4);
+            osc.connect(ng).connect(this.musicMaster!);
+            osc.start(now);
+            osc.stop(now + 2.45);
+          });
+        }
+
+        // Sub bass pulse (double-time heartbeat when in danger status)
+        if (beat === 0 || beat === 4 || (this.musicDanger && beat % 2 === 0)) {
+          const sub = this.ctx.createOscillator();
+          const sg = this.ctx.createGain();
+          sub.type = this.musicDanger ? 'triangle' : 'sine';
+          sub.frequency.setValueAtTime(c.bass * pitchMult, now);
+          sg.gain.setValueAtTime(0.001, now);
+          sg.gain.linearRampToValueAtTime(this.musicDanger ? 0.42 : 0.44, now + 0.03);
+          sg.gain.exponentialRampToValueAtTime(0.001, now + (this.musicDanger ? 0.28 : 0.8));
+          sub.connect(sg).connect(this.musicMaster);
+          sub.start(now);
+          sub.stop(now + 0.85);
+        }
+
+        // Subtle crystalline arp (octave lifted in Overdrive, tense minor in Danger)
+        const oct = this.musicOverdrive ? 2 : beat % 2 === 1 ? 2 : 1;
+        const arpFreq = c.notes[(beat + bar) % c.notes.length] * pitchMult * oct;
+        const arp = this.ctx.createOscillator();
+        const ag = this.ctx.createGain();
+        arp.type = this.musicDanger ? 'triangle' : 'sine';
+        arp.frequency.setValueAtTime(arpFreq, now);
+        ag.gain.setValueAtTime(0.001, now);
+        ag.gain.linearRampToValueAtTime(this.musicOverdrive ? 0.17 : 0.13, now + 0.015);
+        ag.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        arp.connect(ag).connect(this.musicMaster);
+        arp.start(now);
+        arp.stop(now + 0.34);
+
+        this.musicStep++;
+      }
+      scheduleNext();
+    };
+
+    playTick();
+  }
+}
+
+export const audio = new AudioEngine();
