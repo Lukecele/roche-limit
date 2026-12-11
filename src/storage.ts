@@ -91,7 +91,19 @@ export function loadSave(): SaveStats {
   const cMeta = cloud?.metaRanks;
   const localTs = Number(local?.updatedAt || 0);
   const cloudTs = Number(cloud?.updatedAt || 0);
-  const preferCloud = cloud && (!local || cloudTs >= localTs);
+  const metaWeight = (s: Partial<SaveStats> | null) => {
+    if (!s) return -1;
+    const m = s.metaRanks;
+    const ranks = (m?.hull || 0) + (m?.mass || 0) + (m?.boost || 0) + (m?.magnet || 0) + (m?.orbiter || 0) + (m?.blaze || 0);
+    return (s.crystals || 0) + ranks * 50 + (s.activeRun ? 10 : 0);
+  };
+  const preferCloud = cloud
+    ? !local
+      ? true
+      : localTs === 0 && cloudTs === 0
+        ? metaWeight(cloud) >= metaWeight(local)
+        : cloudTs >= localTs
+    : false;
   const chosenMeta = preferCloud ? cMeta || lMeta : lMeta || cMeta;
   const merged: SaveStats = {
     bestScore: Math.max(local?.bestScore || 0, cloud?.bestScore || 0),

@@ -389,13 +389,7 @@ html, body, #app, #canvas-wrap {
   .btn-hangar { padding: 11px 16px; font-size: 13px; }
   #onboard-pill { bottom: 92px; padding: 7px 10px 7px 12px; gap: 8px; }
   #onboard-pill .ob-step { font-size: 11px; }
-  .hangar-footer {
-  position: sticky; bottom: 0; z-index: 5;
-  display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
-  padding-top: 10px; margin-top: 4px;
-  background: linear-gradient(180deg, rgba(7, 12, 26, 0), rgba(7, 12, 26, 0.96) 24%);
-}
-.pause-actions { gap: 6px; padding-top: 8px; }
+  .pause-actions { gap: 6px; padding-top: 8px; }
   .pause-actions .btn-launch { padding: 10px 14px; font-size: 12px; width: 100%; }
   .pause-actions .btn-restart { padding: 8px 10px; font-size: 11px; flex: 1 1 auto; }
 }

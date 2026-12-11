@@ -145,24 +145,25 @@ class CrazyBridge {
   }
 
   gameplayStart(): void {
-    if (this.gameplayActive) return;
+    if (!this.initialized || !this.sdk || this.gameplayActive) return;
     this.gameplayActive = true;
     try {
-      this.sdk?.game?.gameplayStart?.();
+      this.sdk.game?.gameplayStart?.();
     } catch {}
   }
 
   gameplayStop(): void {
-    if (!this.gameplayActive) return;
+    if (!this.initialized || !this.sdk || !this.gameplayActive) return;
     this.gameplayActive = false;
     try {
-      this.sdk?.game?.gameplayStop?.();
+      this.sdk.game?.gameplayStop?.();
     } catch {}
   }
 
   happytime(): void {
+    if (!this.initialized || !this.sdk) return;
     try {
-      this.sdk?.game?.happytime?.();
+      this.sdk.game?.happytime?.();
     } catch {}
   }
 }

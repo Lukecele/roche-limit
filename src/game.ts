@@ -46,6 +46,7 @@ interface EntityBase {
   vyAi?: number;
   aiCooldown?: number;
   ttl?: number;
+  armedAt?: number;
 }
 
 interface FloatTextItem {
@@ -120,10 +121,10 @@ export class RocheGame {
   private boostPointerId: number | null = null;
   private hitstopTimer = 0;
   private slingshotBoostTimer = 0;
-  private physAccum = 0;
   private betweenLevels = false;
   private moonVfxCooldown = 0;
   private planetContactCooldown = new Map<number, number>();
+  private minePlanetCooldown = new Map<number, number>();
   private lastToastAt = new Map<string, number>();
 
   private xp = 0;
@@ -216,8 +217,15 @@ export class RocheGame {
       wrap.appendChild(this.app.canvas);
 
       await this.loadTextures();
-      if (document.fonts?.ready) {
-        await Promise.race([document.fonts.ready, new Promise<void>((r) => setTimeout(r, 600))]);
+      if (document.fonts) {
+        await Promise.race([
+          Promise.all([
+            document.fonts.load('700 12px "Space Grotesk"'),
+            document.fonts.load('700 10px "JetBrains Mono"'),
+            document.fonts.ready,
+          ]).catch(() => {}),
+          new Promise<void>((r) => setTimeout(r, 600)),
+        ]);
       }
 
       this.nebula = new TilingSprite({
@@ -401,15 +409,7 @@ export class RocheGame {
     });
     document.getElementById('btn-restart')!.addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement)?.blur?.();
-      if (this.sector > 1 || this.score > 150) {
-        this.openConfirmModal('RESTART FROM LV 1?', 'Your current run progress will be reset.', () => {
-          if (!this.inIntro && !this.dead) crazy.gameplayStop();
-          this.startNewRun(false);
-        });
-        return;
-      }
-      if (!this.inIntro && !this.dead) crazy.gameplayStop();
-      this.startNewRun(false);
+      this.requestRestart();
     });
     const touchBoost = document.getElementById('btn-touch-boost')!;
     touchBoost.addEventListener('pointerdown', (e) => {
@@ -481,7 +481,7 @@ export class RocheGame {
       if (this.inIntro && (e.code === 'Enter' || e.code === 'Space')) {
         if (!document.getElementById('btn-start-game') || document.activeElement?.tagName === 'BUTTON') return;
         e.preventDefault();
-        this.beginFromIntro();
+        (document.getElementById('btn-start-game') as HTMLButtonElement | null)?.click();
         return;
       }
       if (
@@ -502,8 +502,7 @@ export class RocheGame {
         }
       }
       if (e.code === 'KeyR' && !this.paused && !this.inIntro) {
-        if (!this.dead) crazy.gameplayStop();
-        this.startNewRun(false);
+        this.requestRestart();
       }
     });
 
@@ -557,9 +556,9 @@ export class RocheGame {
     this.floatTexts = [];
     this.mutRanks = {};
     this.planetContactCooldown.clear();
+    this.minePlanetCooldown.clear();
     this.hitstopTimer = 0;
     this.slingshotBoostTimer = 0;
-    this.physAccum = 0;
     this.betweenLevels = false;
     this.moonVfxCooldown = 0;
     const destroyLayerChildren = (c: Container) => {
@@ -658,9 +657,9 @@ export class RocheGame {
     card.className = 'intro-card';
     const hasSavedRun = !!this.saveStats.activeRun;
     const rawLv = Number(this.saveStats.activeRun?.level || (this.saveStats.maxSector > 1 ? this.saveStats.maxSector : 0));
-    const resumeLv = Number.isFinite(rawLv) && rawLv > 1 ? Math.min(MAX_GALAXY_LEVEL, Math.floor(rawLv)) : 0;
+    const resumeLv = Number.isFinite(rawLv) && rawLv >= 1 ? Math.min(MAX_GALAXY_LEVEL, Math.floor(rawLv)) : 0;
     const contBtn =
-      hasSavedRun || resumeLv > 1
+      resumeLv >= 1 && (hasSavedRun || resumeLv > 1)
         ? `<button class="btn-restart" id="btn-continue-max" style="padding:14px 24px;">CONTINUE LV ${resumeLv}</button>`
         : '';
     const isSkinUnlocked = (s: CoreSkin) =>
@@ -867,6 +866,8 @@ export class RocheGame {
   private beginFromIntro(startLevel = 1, useSavedRun = false): void {
     if (!this.inIntro) return;
     this.inIntro = false;
+    this.paused = false;
+    this.userPaused = false;
     audio.startMusic();
     if (startLevel === 1 && !useSavedRun && (this.sector !== 1 || this.playerHp <= 0)) {
       this.startNewRun(false);
@@ -1377,7 +1378,20 @@ export class RocheGame {
       hp: 1,
       maxHp: 1,
       ttl: 5,
+      armedAt: this.timeSec + 0.22,
     });
+  }
+
+  private requestRestart(): void {
+    if (this.sector > 1 || this.score > 150) {
+      this.openConfirmModal('RESTART FROM LV 1?', 'Your current run progress will be reset.', () => {
+        if (!this.inIntro && !this.dead) crazy.gameplayStop();
+        this.startNewRun(false);
+      });
+      return;
+    }
+    if (!this.inIntro && !this.dead) crazy.gameplayStop();
+    this.startNewRun(false);
   }
 
   private tick(dt: number): void {
@@ -1390,13 +1404,9 @@ export class RocheGame {
 
     if (this.inIntro) {
       // Keep the cosmos alive and spinning smoothly behind the intro presentation
-      this.physAccum += dt;
-      let steps = 0;
-      while (this.physAccum >= 1 / 60 && steps++ < 4) {
-        this.world.step(this.eventQueue);
-        this.eventQueue.drainCollisionEvents(() => {});
-        this.physAccum -= 1 / 60;
-      }
+      this.world.timestep = Math.max(1 / 240, Math.min(dt, 0.05));
+      this.world.step(this.eventQueue);
+      this.eventQueue.drainCollisionEvents(() => {});
       this.syncSprites(dt, true);
       this.camX = Math.cos(this.timeSec * 0.12) * 180;
       this.camY = Math.sin(this.timeSec * 0.09) * 120;
@@ -1426,18 +1436,11 @@ export class RocheGame {
     this.updateMoonlets(dt);
     if (this.paused || this.dead) return;
 
-    this.physAccum += dt;
-    let physSteps = 0;
-    while (this.physAccum >= 1 / 60 && physSteps++ < 4) {
-      this.world.step(this.eventQueue);
-      this.enforceAllArenaBounds();
-      this.handleCollisions();
-      this.physAccum -= 1 / 60;
-      if (this.paused || this.dead) {
-        this.physAccum = 0;
-        return;
-      }
-    }
+    this.world.timestep = Math.max(1 / 240, Math.min(dt, 0.05));
+    this.world.step(this.eventQueue);
+    this.enforceAllArenaBounds();
+    this.handleCollisions();
+    if (this.paused || this.dead) return;
     this.updatePlanetContacts();
     if (this.paused || this.dead) return;
 
@@ -1972,17 +1975,21 @@ export class RocheGame {
     });
 
     const totalBlaze = (this.mutRanks.blaze || 0) + (this.saveStats.metaRanks.blaze || 0);
-    const mineDmg = 25 + totalBlaze * 4;
+    const mineDmg = 18 + Math.min(7, totalBlaze) * 3;
     const handleMineHit = (mine: EntityBase, target: EntityBase) => {
       if (!this.entities.has(mine.id) || !this.entities.has(target.id)) return;
-      this.destroyEntity(mine.id);
-      const tPos = target.body.translation();
+      if (mine.armedAt !== undefined && this.timeSec < mine.armedAt) return;
       if (target.kind === 'planet') {
         const pe = target as PlanetEntity;
-        if (this.playerMass >= pe.spec.massReq) {
-          this.damagePlanet(pe, mineDmg, tPos.x, tPos.y);
-        }
+        if (this.playerMass < pe.spec.massReq) return;
+        const nextAllowed = this.minePlanetCooldown.get(pe.id) || 0;
+        if (this.timeSec < nextAllowed) return;
+        this.minePlanetCooldown.set(pe.id, this.timeSec + 0.32);
+        this.destroyEntity(mine.id);
+        const tPos = target.body.translation();
+        this.damagePlanet(pe, mineDmg, tPos.x, tPos.y);
       } else if (this.playerMass >= target.massScore * 0.96) {
+        this.destroyEntity(mine.id);
         target.hp -= mineDmg + 10;
         if (target.hp <= 0) this.absorbEntity(target);
       }
@@ -2322,7 +2329,6 @@ export class RocheGame {
 
     this.paused = true;
     this.clearActiveInputs();
-    if (!this.inIntro && !this.dead) crazy.gameplayStop();
     this.modalLockUntil = performance.now() + 420;
     crazy.gameplayStop();
     audio.fanfare();
@@ -2425,7 +2431,6 @@ export class RocheGame {
     this.paused = false;
     this.userPaused = false;
     this.betweenLevels = false;
-    this.physAccum = 0;
     this.sector = cfg.level;
     this.levelCfg = cfg;
     this.planetsCracked = 0;
@@ -2438,6 +2443,7 @@ export class RocheGame {
     this.trailPoints = [];
     this.floatTexts = [];
     this.planetContactCooldown.clear();
+    this.minePlanetCooldown.clear();
     this.bossPulseTimer = 0;
     this.hitstopTimer = 0;
     this.slingshotBoostTimer = 0;
@@ -2920,9 +2926,11 @@ export class RocheGame {
     const prevPaused = this.paused;
     const prevHtml = this.modalBox.innerHTML;
     const prevDisp = this.modalBox.style.display;
-    this.paused = true;
+    if (!this.inIntro) {
+      this.paused = true;
+      if (!this.dead) crazy.gameplayStop();
+    }
     this.clearActiveInputs();
-    if (!this.inIntro && !this.dead) crazy.gameplayStop();
     const wrap = document.createElement('div');
     wrap.className = 'card-draft';
     wrap.innerHTML = `
