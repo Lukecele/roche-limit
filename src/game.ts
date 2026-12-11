@@ -169,6 +169,11 @@ export class RocheGame {
   private inIntro = true;
   private dead = false;
   private nextId = 1;
+  private adInFlight = false;
+  private lastRewardedAt = 0;
+  private rewardedCount = 0;
+  private pendingCrystals = 0;
+  private pendingPlanets = 0;
 
   // Cached HUD refs
   private hudSector!: HTMLElement;
@@ -219,7 +224,7 @@ export class RocheGame {
           },
           () => {
             this.saveStats = loadSave();
-            this.syncHud();
+            if (this.hudSector && this.playerBody) this.syncHud();
             if (this.inIntro && document.getElementById('btn-start-game')) {
               this.showIntroOverlay();
             }
@@ -332,7 +337,7 @@ export class RocheGame {
             <div class="combo-badge" id="combo-badge">COMBO x2</div>
             <div class="skill-bar" id="skill-bar"></div>
           </div>
-          <div class="hud-hint" id="hud-hint">STEER: MOUSE/WASD • BOOST: CLICK/SPACE • PAUSE: P / ESC</div>
+          <div class="hud-hint" id="hud-hint">STEER: MOUSE/WASD • BOOST: CLICK/SPACE • PAUSE: P</div>
           <div style="display:flex;align-items:flex-end;gap:10px;">
             <button id="btn-touch-boost" class="btn-touch-boost">HOLD<br/>BOOST</button>
             <canvas id="minimap" width="128" height="128"></canvas>
@@ -505,7 +510,7 @@ export class RocheGame {
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         this.spaceDown = true;
       }
-      if ((e.code === 'KeyP' || e.code === 'Escape') && !this.inIntro && !this.dead) {
+      if (e.code === 'KeyP' && !this.inIntro && !this.dead) {
         if (!this.paused || this.userPaused) {
           this.toggleUserPause();
         }
@@ -734,6 +739,7 @@ export class RocheGame {
   }
 
   private showHangarOverlay(returnMode: 'intro' | 'pause' | 'sector' | 'game' = 'intro', nextCfgForSector?: LevelConfig): void {
+    this.flushPendingRewards(true);
     this.saveStats = loadSave();
     const card = document.createElement('div');
     card.className = 'intro-card';
@@ -761,44 +767,69 @@ export class RocheGame {
             ? `START LEVEL ${nextCfgForSector?.level || this.sector + 1}`
             : 'BACK TO LAUNCH';
 
+    const now = Date.now();
+    const canReward = this.rewardedCount < 3 && now - this.lastRewardedAt >= 60000;
+    const rewardLabel =
+      this.rewardedCount >= 3
+        ? '🎬 MAX ADS (3/3)'
+        : !canReward
+          ? '🎬 AD COOLDOWN'
+          : '🎬 +15 💎 (AD)';
+
     card.innerHTML = `
       <div class="intro-badge">PERMANENT CORE LAB</div>
       <h2 style="margin:0 0 8px;font-size:24px;">STAR HANGAR</h2>
-      <div class="crystal-pill">💎 ${this.saveStats.crystals.toLocaleString()} VOID CRYSTALS</div>
+      <div class="crystal-pill">💎 ${(this.saveStats.crystals + this.pendingCrystals).toLocaleString()} VOID CRYSTALS</div>
       <div class="hangar-grid">${itemsHtml}</div>
       <div class="hangar-footer">
-        ${crazy.isSdkReady() ? '<button class="btn-next-level" id="btn-reward-crystals" style="padding:10px 16px;font-size:12px;">🎬 +15 💎 (AD)</button>' : ''}
+        ${crazy.isSdkReady() ? `<button class="btn-restart" id="btn-reward-crystals" style="padding:14px 18px;font-size:13px;" ${canReward ? '' : 'disabled'}>${rewardLabel}</button>` : ''}
         <button class="btn-launch" id="btn-hangar-back">${backLabel}</button>
       </div>
     `;
     card.querySelector('#btn-reward-crystals')?.addEventListener('click', (ev) => {
       const btn = ev.currentTarget as HTMLButtonElement;
+      if (this.adInFlight) return;
+      this.adInFlight = true;
       btn.disabled = true;
       const prevPaused = this.paused;
+      let done = false;
+      const cleanup = () => {
+        window.clearTimeout(watchdog);
+        this.adInFlight = false;
+        audio.setAdMuted(false);
+        this.paused = prevPaused;
+      };
+      const onFail = () => {
+        if (done) return;
+        done = true;
+        cleanup();
+        btn.disabled = false;
+        this.toast('AD UNAVAILABLE', '#94a3b8');
+      };
+      const watchdog = window.setTimeout(onFail, 15000);
       crazy.requestAd('rewarded', {
         adStarted: () => {
           this.paused = true;
           audio.setAdMuted(true);
         },
         adFinished: () => {
-          audio.setAdMuted(false);
-          this.paused = prevPaused;
+          if (done) return;
+          done = true;
+          cleanup();
+          this.rewardedCount++;
+          this.lastRewardedAt = Date.now();
           this.saveStats = addCrystals(15);
           audio.fanfare();
           this.syncHud();
           this.toast('+15 💎 REWARD!', '#fde047');
           this.showHangarOverlay(returnMode, nextCfgForSector);
         },
-        adError: () => {
-          audio.setAdMuted(false);
-          this.paused = prevPaused;
-          btn.disabled = false;
-          this.toast('AD UNAVAILABLE', '#94a3b8');
-        },
+        adError: onFail,
       });
     });
     card.querySelectorAll<HTMLButtonElement>('.hangar-buy').forEach((btn) => {
       btn.addEventListener('click', () => {
+        this.flushPendingRewards(true);
         const id = btn.dataset.meta as keyof typeof this.saveStats.metaRanks;
         const res = buyMetaUpgrade(id);
         this.saveStats = res.save;
@@ -2069,7 +2100,7 @@ export class RocheGame {
         this.playerMass += 5;
         this.xp += 18;
         this.score += 180;
-        this.saveStats = addCrystals(3);
+        this.pendingCrystals += 3;
         this.particles.burst(pPos.x, pPos.y, 16, 180, 0xfacc15, 0.95);
         this.spawnFloatText(pPos.x, pPos.y, '+3 💎 • +18 XP • +5 MASS', 0xfacc15);
         audio.fanfare();
@@ -2156,7 +2187,7 @@ export class RocheGame {
     this.score += gainScore;
     if (ent.variant === 'comet' || ent.variant === 'volatile') {
       const cGain = ent.variant === 'comet' ? 3 : 2;
-      this.saveStats = addCrystals(cGain);
+      this.pendingCrystals += cGain;
       this.spawnFloatText(pos.x, pos.y - 22, `+${cGain} 💎`, 0xfde047);
     }
     if (ent.kind !== 'shard') {
@@ -2222,9 +2253,11 @@ export class RocheGame {
       this.xp += 45;
       this.score += pe.spec.massReq * 45;
       const crystalDrop = pe.spec.isBoss ? 15 : 2;
-      this.saveStats = addCrystals(crystalDrop);
+      this.pendingCrystals += crystalDrop;
+      this.pendingPlanets++;
       if (pe.spec.isBoss) {
-        this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, 1, this.buildCheckpointPayload());
+        this.flushPendingRewards(true);
+        this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, this.consumePendingPlanets(), this.buildCheckpointPayload());
         crazy.happytime();
       }
       this.resizePlayerCollider();
@@ -2379,7 +2412,8 @@ export class RocheGame {
     `;
     const grid = this.buildMutationDraftGrid((cardId, rank, color) => {
       const card = CARDS.find((c) => c.id === cardId)!;
-      this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, 0, this.buildCheckpointPayload());
+      this.flushPendingRewards(true);
+      this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, this.consumePendingPlanets(), this.buildCheckpointPayload());
       this.modalBox.innerHTML = '';
       this.modalBox.style.display = 'none';
       this.paused = false;
@@ -2402,7 +2436,8 @@ export class RocheGame {
 
     if (this.sector >= MAX_GALAXY_LEVEL) {
       crazy.happytime();
-      this.saveStats = recordRunProgress(this.score, this.playerMass, MAX_GALAXY_LEVEL, 0, null);
+      this.flushPendingRewards(true);
+      this.saveStats = recordRunProgress(this.score, this.playerMass, MAX_GALAXY_LEVEL, this.consumePendingPlanets(), null);
       this.dead = true;
       const win = document.createElement('div');
       win.className = 'sector-box';
@@ -2423,8 +2458,9 @@ export class RocheGame {
 
     const nextLv = this.sector + 1;
     const nextCfg = buildLevelConfig(nextLv);
-    this.saveStats = addCrystals(5);
-    this.saveStats = recordRunProgress(this.score, this.playerMass, nextLv, 0, {
+    this.pendingCrystals += 5;
+    this.flushPendingRewards(true);
+    this.saveStats = recordRunProgress(this.score, this.playerMass, nextLv, this.consumePendingPlanets(), {
       ...this.buildCheckpointPayload(),
       level: nextLv,
     });
@@ -2441,7 +2477,7 @@ export class RocheGame {
         <span><b>Hull:</b> 100%</span>
       </div>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;">
-        <button class="btn-hangar" id="btn-sector-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals})</button>
+        <button class="btn-hangar" id="btn-sector-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals + this.pendingCrystals})</button>
       </div>
     `;
 
@@ -2450,6 +2486,7 @@ export class RocheGame {
     launchBtn.textContent = `START LEVEL ${nextLv}`;
     launchBtn.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
+      launchBtn.disabled = true;
       this.runMidgameAd(() => this.beginNextLevel(nextCfg, '+5 💎 CLEAR BONUS', '#fde047'));
     });
     wrap.querySelector('#btn-sector-hangar')!.addEventListener('click', () => {
@@ -2521,13 +2558,27 @@ export class RocheGame {
     this.toast(`LV ${cfg.level}/${MAX_GALAXY_LEVEL} • ${cfg.biome.name} • ${bonusMsg}`, color);
   }
 
+  private flushPendingRewards(writeIfOnlyCrystals = true): void {
+    if (this.pendingCrystals > 0 && writeIfOnlyCrystals) {
+      this.saveStats = addCrystals(this.pendingCrystals);
+      this.pendingCrystals = 0;
+    }
+  }
+
+  private consumePendingPlanets(): number {
+    const n = this.pendingPlanets;
+    this.pendingPlanets = 0;
+    return n;
+  }
+
   private saveProgress(showToast = true): void {
     if (this.inIntro || this.dead || this.betweenLevels) return;
+    this.flushPendingRewards(true);
     this.saveStats = recordRunProgress(
       this.score,
       this.playerMass,
       this.sector,
-      0,
+      this.consumePendingPlanets(),
       this.buildCheckpointPayload(),
     );
     if (showToast) {
@@ -2546,6 +2597,7 @@ export class RocheGame {
       return;
     }
     this.clearActiveInputs();
+    this.flushPendingRewards(true);
     this.userPaused = true;
     this.paused = true;
     crazy.gameplayStop();
@@ -2558,11 +2610,11 @@ export class RocheGame {
       <div class="intro-controls" style="margin-bottom:14px;">
         <div class="ctrl-item"><b>STEER</b><span>Mouse / WASD or Drag</span></div>
         <div class="ctrl-item"><b>BOOST</b><span>Hold Click / Space / BOOST btn</span></div>
-        <div class="ctrl-item"><b>RESUME</b><span>Press P / Esc or tap Resume</span></div>
+        <div class="ctrl-item"><b>RESUME</b><span>Press P or tap Resume</span></div>
       </div>
       <div class="pause-actions">
-        <button class="btn-launch" id="btn-resume">RESUME (P / ESC)</button>
-        <button class="btn-hangar" id="btn-pause-hangar" style="padding:8px 12px;font-size:11px;">⚙ HANGAR (💎 ${this.saveStats.crystals})</button>
+        <button class="btn-launch" id="btn-resume">RESUME (P)</button>
+        <button class="btn-hangar" id="btn-pause-hangar" style="padding:8px 12px;font-size:11px;">⚙ HANGAR (💎 ${this.saveStats.crystals + this.pendingCrystals})</button>
         <button class="btn-restart" id="btn-pause-audio">${audio.isForcedMuted() ? 'MUTED (CG)' : audio.isEnabled() ? 'AUDIO ON' : 'AUDIO OFF'}</button>
         <button class="btn-restart" id="btn-save-now">SAVE</button>
         <button class="btn-restart" id="btn-save-exit">SAVE &amp; EXIT</button>
@@ -2614,7 +2666,8 @@ export class RocheGame {
     this.clearActiveInputs();
     this.modalLockUntil = performance.now() + 450;
     crazy.gameplayStop();
-    this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, 0, this.buildCheckpointPayload());
+    this.flushPendingRewards(true);
+    this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, this.consumePendingPlanets(), this.buildCheckpointPayload());
     const wrap = document.createElement('div');
     wrap.className = 'card-draft';
     wrap.innerHTML = `
@@ -2625,12 +2678,14 @@ export class RocheGame {
       </p>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
         <button class="btn-launch" id="btn-retry-lv">RETRY LEVEL ${this.sector}</button>
-        <button class="btn-hangar" id="btn-gameover-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals})</button>
+        <button class="btn-hangar" id="btn-gameover-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals + this.pendingCrystals})</button>
         <button class="btn-restart" id="btn-restart-one">RESTART FROM LV 1</button>
       </div>
     `;
-    wrap.querySelector('#btn-retry-lv')!.addEventListener('click', () => {
+    const retryBtn = wrap.querySelector<HTMLButtonElement>('#btn-retry-lv')!;
+    retryBtn.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
+      retryBtn.disabled = true;
       this.runMidgameAd(() => {
         this.dead = false;
         this.score = Math.round(this.score * 0.75);
@@ -2919,7 +2974,7 @@ export class RocheGame {
     this.hudScale.textContent = `R ${Math.round(this.playerRadius)}`;
     this.hudPlanets.textContent = `PLANETS ${this.planetsCracked}/${this.levelCfg.planetCount}`;
     this.hudScore.textContent = `SCORE ${this.score.toLocaleString()}`;
-    this.hudCrystals.textContent = `💎 ${this.saveStats.crystals}`;
+    this.hudCrystals.textContent = `💎 ${this.saveStats.crystals + this.pendingCrystals}`;
     this.hudHpFill.style.width = `${(this.playerHp / this.playerMaxHp) * 100}%`;
     this.hudHpVal.textContent = `${Math.ceil(this.playerHp)}`;
     this.hudBoostFill.style.width = `${this.boostFuel}%`;
@@ -2963,13 +3018,18 @@ export class RocheGame {
   }
 
   private runMidgameAd(after: () => void): void {
+    if (this.adInFlight) return;
+    this.adInFlight = true;
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
+      window.clearTimeout(timer);
+      this.adInFlight = false;
       audio.setAdMuted(false);
       after();
     };
+    const timer = window.setTimeout(finish, 15000);
     crazy.requestAd('midgame', {
       adStarted: () => {
         this.paused = true;
