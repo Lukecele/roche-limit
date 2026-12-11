@@ -170,9 +170,7 @@ export class RocheGame {
   private dead = false;
   private nextId = 1;
   private adInFlight = false;
-  private lastRewardedAt = 0;
   private lastMidgameAt = 0;
-  private rewardedCount = 0;
   private pendingCrystals = 0;
   private pendingPlanets = 0;
   private hudSyncAccum = 0;
@@ -728,6 +726,9 @@ export class RocheGame {
         ${contBtn}
         <button class="btn-hangar" id="btn-open-hangar">⚙ HANGAR</button>
       </div>
+      <div style="margin-top:14px;text-align:center;">
+        <button type="button" id="btn-privacy-policy" style="background:none;border:none;color:#94a3b8;font-size:12px;text-decoration:underline;cursor:pointer;padding:4px 8px;">Privacy Policy</button>
+      </div>
     `;
     if (cgUser) {
       const av = card.querySelector<HTMLImageElement>('#cg-avatar');
@@ -759,6 +760,27 @@ export class RocheGame {
     });
     card.querySelector('#btn-continue-max')?.addEventListener('click', () => this.beginFromIntro(resumeLv, true));
     card.querySelector('#btn-open-hangar')!.addEventListener('click', () => this.showHangarOverlay());
+    card.querySelector('#btn-privacy-policy')?.addEventListener('click', () => {
+      const wrap = document.createElement('div');
+      wrap.className = 'card-draft';
+      wrap.innerHTML = `
+        <div class="draft-kicker">LEGAL NOTICE</div>
+        <h2 style="margin:0 0 10px;">PRIVACY POLICY</h2>
+        <p style="margin:0 0 12px;color:#cbd5e1;font-size:13px;line-height:1.5;">
+          Roche Limit stores local game progress and preferences (such as unlocked skins, high scores, and settings) in browser storage and interacts with the CrazyGames SDK for platform features, save sync, and ads where applicable.
+        </p>
+        <p style="margin:0 0 18px;color:#94a3b8;font-size:12px;line-height:1.5;">
+          Data processing on the platform is also subject to CrazyGames's Privacy Policy and Terms of Use.
+        </p>
+        <div style="display:flex;justify-content:center;">
+          <button class="btn-launch" id="btn-close-privacy">CLOSE</button>
+        </div>
+      `;
+      wrap.querySelector('#btn-close-privacy')!.addEventListener('click', () => this.showIntroOverlay());
+      this.modalBox.innerHTML = '';
+      this.modalBox.style.display = 'flex';
+      this.modalBox.appendChild(wrap);
+    });
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
     this.modalBox.appendChild(card);
@@ -794,76 +816,15 @@ export class RocheGame {
             ? `START LEVEL ${nextCfgForSector?.level || this.sector + 1}`
             : 'BACK TO LAUNCH';
 
-    const now = Date.now();
-    const canReward = this.rewardedCount < 3 && now - this.lastRewardedAt >= 60000;
-    const rewardLabel =
-      this.rewardedCount >= 3
-        ? '🎬 MAX ADS (3/3)'
-        : !canReward
-          ? '🎬 AD COOLDOWN'
-          : '🎬 +15 💎 (AD)';
-
     card.innerHTML = `
       <div class="intro-badge">PERMANENT CORE LAB</div>
       <h2 style="margin:0 0 8px;font-size:24px;">STAR HANGAR</h2>
       <div class="crystal-pill">💎 ${(this.saveStats.crystals + this.pendingCrystals).toLocaleString()} VOID CRYSTALS</div>
       <div class="hangar-grid">${itemsHtml}</div>
       <div class="hangar-footer">
-        ${crazy.isSdkReady() ? `<button class="btn-restart" id="btn-reward-crystals" style="padding:14px 18px;font-size:13px;" ${canReward ? '' : 'disabled'}>${rewardLabel}</button>` : ''}
         <button class="btn-launch" id="btn-hangar-back">${backLabel}</button>
       </div>
     `;
-    card.querySelector('#btn-reward-crystals')?.addEventListener('click', (ev) => {
-      const btn = ev.currentTarget as HTMLButtonElement;
-      if (this.adInFlight) return;
-      this.adInFlight = true;
-      btn.disabled = true;
-      const prevPaused = this.paused;
-      let done = false;
-      let started = false;
-      let safetyTimer = 0;
-      const cleanup = () => {
-        window.clearTimeout(watchdog);
-        window.clearTimeout(safetyTimer);
-        this.adInFlight = false;
-        audio.setAdMuted(false);
-        if (document.visibilityState === 'visible') audio.setPageHidden(false);
-        this.paused = prevPaused;
-      };
-      const onFail = () => {
-        if (done) return;
-        done = true;
-        cleanup();
-        btn.disabled = false;
-        this.toast('AD UNAVAILABLE', '#94a3b8');
-      };
-      const watchdog = window.setTimeout(() => {
-        if (!started) onFail();
-      }, 15000);
-      crazy.requestAd('rewarded', {
-        adStarted: () => {
-          if (done) return;
-          started = true;
-          window.clearTimeout(watchdog);
-          this.paused = true;
-          audio.setAdMuted(true);
-          safetyTimer = window.setTimeout(onFail, 90000);
-        },
-        adFinished: () => {
-          if (done) return;
-          done = true;
-          cleanup();
-          this.rewardedCount++;
-          this.lastRewardedAt = Date.now();
-          this.saveStats = addCrystals(15);
-          audio.fanfare();
-          this.syncHud();
-          this.toast('+15 💎 REWARD!', '#fde047');
-          this.showHangarOverlay(returnMode, nextCfgForSector);
-        },
-        adError: onFail,
-      });
-    });
     card.querySelectorAll<HTMLButtonElement>('.hangar-buy').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (this.adInFlight) return;
@@ -913,15 +874,6 @@ export class RocheGame {
         this.showIntroOverlay();
       }
     });
-    if (crazy.isSdkReady() && this.rewardedCount < 3 && !canReward) {
-      const remainMs = Math.max(100, 60000 - (now - this.lastRewardedAt));
-      this.hangarCooldownTimer = window.setTimeout(() => {
-        this.hangarCooldownTimer = null;
-        if (!this.adInFlight && document.getElementById('btn-reward-crystals')) {
-          this.showHangarOverlay(returnMode, nextCfgForSector);
-        }
-      }, remainMs + 100);
-    }
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
     this.modalBox.appendChild(card);

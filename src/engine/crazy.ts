@@ -105,7 +105,7 @@ class CrazyBridge {
       }).catch(() => {});
       await Promise.race([
         initPromise,
-        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        new Promise<void>((resolve) => setTimeout(resolve, 8000)),
       ]);
     } catch {
       this.sdk = null;
