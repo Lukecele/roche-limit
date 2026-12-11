@@ -232,6 +232,25 @@ export class RocheGame {
 
     this.cacheHudDom();
     this.bindInputs();
+
+    const syncViewportSize = () => {
+      const w = Math.max(240, wrap.clientWidth || window.innerWidth);
+      const h = Math.max(200, wrap.clientHeight || window.innerHeight);
+      this.app.renderer.resize(w, h);
+      if (this.nebula) {
+        this.nebula.width = w;
+        this.nebula.height = h;
+      }
+    };
+    const onRotateOrResize = () => {
+      syncViewportSize();
+      setTimeout(syncViewportSize, 120);
+      setTimeout(syncViewportSize, 320);
+    };
+    window.addEventListener('resize', onRotateOrResize);
+    window.addEventListener('orientationchange', onRotateOrResize);
+    window.visualViewport?.addEventListener('resize', onRotateOrResize);
+
     this.startNewRun(true);
     crazy.loadingStop();
     this.app.ticker.add((t) => this.tick(Math.min(t.deltaMS / 1000, 0.05)));
@@ -264,7 +283,8 @@ export class RocheGame {
             </div>
           </div>
           <div class="hud-actions">
-            <button id="btn-pause" title="Pause & Skill Tree (P)">⏸ PAUSE (P)</button>
+            <button id="btn-hud-hangar" style="border-color:rgba(250,204,21,0.5);color:#fde047;" title="Open Star Hangar">⚙ HANGAR</button>
+            <button id="btn-pause" title="Pause (P)">⏸ PAUSE (P)</button>
             <button id="btn-audio" title="Toggle music &amp; SFX">AUDIO ON</button>
             <button id="btn-restart" title="Restart run (R)">RESET</button>
           </div>
@@ -320,7 +340,7 @@ export class RocheGame {
       this.userPaused = true;
       this.paused = true;
       crazy.gameplayStop();
-      this.showHangarOverlay('pause');
+      this.showHangarOverlay('game');
     });
     this.hudHpFill = document.getElementById('hud-hp-fill')!;
     this.hudHpVal = document.getElementById('hud-hp-val')!;
@@ -335,6 +355,13 @@ export class RocheGame {
     this.modalBox = document.getElementById('modal-box')!;
     this.dangerVignette = document.getElementById('danger-vignette')!;
 
+    document.getElementById('btn-hud-hangar')!.addEventListener('click', () => {
+      if (this.inIntro || this.dead || this.paused) return;
+      this.userPaused = true;
+      this.paused = true;
+      crazy.gameplayStop();
+      this.showHangarOverlay('game');
+    });
     document.getElementById('btn-pause')!.addEventListener('click', () => this.toggleUserPause());
     const audioBtn = document.getElementById('btn-audio') as HTMLButtonElement;
     if (audio.isForcedMuted()) audioBtn.textContent = 'MUTED (CG)';
@@ -608,7 +635,7 @@ export class RocheGame {
     this.modalBox.appendChild(card);
   }
 
-  private showHangarOverlay(returnMode: 'intro' | 'pause' | 'sector' = 'intro', nextCfgForSector?: LevelConfig): void {
+  private showHangarOverlay(returnMode: 'intro' | 'pause' | 'sector' | 'game' = 'intro', nextCfgForSector?: LevelConfig): void {
     this.saveStats = loadSave();
     const card = document.createElement('div');
     card.className = 'intro-card';
@@ -628,7 +655,13 @@ export class RocheGame {
     }).join('');
 
     const backLabel =
-      returnMode === 'pause' ? 'BACK TO PAUSE' : returnMode === 'sector' ? `START LEVEL ${nextCfgForSector?.level || this.sector + 1}` : 'BACK TO LAUNCH';
+      returnMode === 'pause'
+        ? 'BACK TO PAUSE'
+        : returnMode === 'game'
+          ? 'RESUME GAME'
+          : returnMode === 'sector'
+            ? `START LEVEL ${nextCfgForSector?.level || this.sector + 1}`
+            : 'BACK TO LAUNCH';
 
     card.innerHTML = `
       <div class="intro-badge">PERMANENT CORE LAB</div>
@@ -669,6 +702,12 @@ export class RocheGame {
         this.userPaused = false;
         this.paused = false;
         this.toggleUserPause();
+      } else if (returnMode === 'game') {
+        this.userPaused = false;
+        this.paused = false;
+        this.modalBox.innerHTML = '';
+        this.modalBox.style.display = 'none';
+        crazy.gameplayStart();
       } else if (returnMode === 'sector' && nextCfgForSector) {
         this.beginNextLevel(nextCfgForSector, '+5 💎 CLEAR BONUS', '#fde047');
       } else {
@@ -1406,12 +1445,12 @@ export class RocheGame {
     const pos = this.playerBody.translation();
     const speedRank = Math.min(5, this.mutRanks.thruster || 0);
     const odSpeed = this.overdriveTimer > 0 ? 1.18 : 1.0;
-    const maxCruise = (235 + speedRank * 32) * odSpeed * Math.max(0.72, 1 - (this.playerRadius - 17) * 0.0022);
+    const maxCruise = (330 + speedRank * 32) * odSpeed * Math.max(0.75, 1 - (this.playerRadius - 17) * 0.002);
 
     const wantBoost = (this.pointerDown || this.spaceDown) && this.boostFuel > 4;
     this.boosting = wantBoost;
     if (this.boosting) {
-      this.boostFuel = Math.max(0, this.boostFuel - 34 * dt);
+      this.boostFuel = Math.max(0, this.boostFuel - 32 * dt);
       if ((this.saveStats.metaRanks.blaze || 0) > 0) {
         this.mineTimer += dt;
         const mineInterval = Math.max(0.18, 0.36 - (this.saveStats.metaRanks.blaze || 0) * 0.06);
@@ -1435,7 +1474,7 @@ export class RocheGame {
       this.boostFuel = Math.min(100, this.boostFuel + (20 + speedRank * 7) * metaBoost * dt);
     }
 
-    const targetSpeed = this.boosting ? maxCruise * 1.78 : maxCruise;
+    const targetSpeed = this.boosting ? maxCruise * 1.85 : maxCruise;
 
     // Optional keyboard steering (WASD / Arrow keys) coexists seamlessly with mouse steering
     let kx = 0;
@@ -1471,7 +1510,7 @@ export class RocheGame {
     }
 
     const cur = this.playerBody.linvel();
-    const blend = Math.min(1, dt * 8.5);
+    const blend = Math.min(1, dt * 11);
     let nvx = cur.x + (desiredVx - cur.x) * blend;
     let nvy = cur.y + (desiredVy - cur.y) * blend;
 
