@@ -9,17 +9,45 @@ export interface ActiveRunCheckpoint {
   mutRanks: Record<string, number>;
 }
 
+export interface MetaUpgrades {
+  hull: number;
+  mass: number;
+  boost: number;
+  magnet: number;
+}
+
+export interface MetaUpgradeDef {
+  id: keyof MetaUpgrades;
+  name: string;
+  desc: string;
+  maxRank: number;
+  baseCost: number;
+  costStep: number;
+}
+
+export const META_UPGRADES: MetaUpgradeDef[] = [
+  { id: 'hull', name: 'TITAN HULL', desc: '+15 Max Hull HP per rank', maxRank: 5, baseCost: 15, costStep: 15 },
+  { id: 'mass', name: 'DENSE CORE', desc: '+4 Starting Mass per rank', maxRank: 5, baseCost: 20, costStep: 20 },
+  { id: 'boost', name: 'FUSION TANK', desc: '+12% Boost Recharge per rank', maxRank: 5, baseCost: 18, costStep: 18 },
+  { id: 'magnet', name: 'VOID SIPHON', desc: '+12px Base Pull Radius per rank', maxRank: 5, baseCost: 22, costStep: 22 },
+];
+
 export interface SaveStats {
   bestScore: number;
   bestMass: number;
   maxSector: number;
   planetsTotal: number;
   runs: number;
+  crystals: number;
+  metaRanks: MetaUpgrades;
+  onboardingDone: boolean;
   selectedSkin: string;
   activeRun: ActiveRunCheckpoint | null;
 }
 
 const KEY = 'roche_limit_save_v1';
+
+const DEFAULT_META: MetaUpgrades = { hull: 0, mass: 0, boost: 0, magnet: 0 };
 
 const DEFAULT_SAVE: SaveStats = {
   bestScore: 0,
@@ -27,6 +55,9 @@ const DEFAULT_SAVE: SaveStats = {
   maxSector: 1,
   planetsTotal: 0,
   runs: 0,
+  crystals: 0,
+  metaRanks: { ...DEFAULT_META },
+  onboardingDone: false,
   selectedSkin: 'ice',
   activeRun: null,
 };
@@ -50,13 +81,23 @@ export function loadSave(): SaveStats {
   const cloud = parseRaw(crazy.getData(KEY));
 
   // Merge cloud + local keeping highest unlocked progress
-  if (!local && !cloud) return { ...DEFAULT_SAVE };
+  if (!local && !cloud) return { ...DEFAULT_SAVE, metaRanks: { ...DEFAULT_META } };
+  const lMeta = local?.metaRanks;
+  const cMeta = cloud?.metaRanks;
   const merged: SaveStats = {
     bestScore: Math.max(local?.bestScore || 0, cloud?.bestScore || 0),
     bestMass: Math.max(18, local?.bestMass || 0, cloud?.bestMass || 0),
     maxSector: Math.max(1, local?.maxSector || 1, cloud?.maxSector || 1),
     planetsTotal: Math.max(local?.planetsTotal || 0, cloud?.planetsTotal || 0),
     runs: Math.max(local?.runs || 0, cloud?.runs || 0),
+    crystals: Math.max(local?.crystals || 0, cloud?.crystals || 0),
+    metaRanks: {
+      hull: Math.max(lMeta?.hull || 0, cMeta?.hull || 0),
+      mass: Math.max(lMeta?.mass || 0, cMeta?.mass || 0),
+      boost: Math.max(lMeta?.boost || 0, cMeta?.boost || 0),
+      magnet: Math.max(lMeta?.magnet || 0, cMeta?.magnet || 0),
+    },
+    onboardingDone: !!(local?.onboardingDone || cloud?.onboardingDone),
     selectedSkin: cloud?.selectedSkin || local?.selectedSkin || 'ice',
     activeRun: cloud?.activeRun || local?.activeRun || null,
   };
@@ -87,11 +128,44 @@ export function recordRunProgress(
     maxSector: Math.max(cur.maxSector, sector),
     planetsTotal: cur.planetsTotal + planetsAdded,
     runs: cur.runs,
+    crystals: cur.crystals,
+    metaRanks: cur.metaRanks,
+    onboardingDone: cur.onboardingDone,
     selectedSkin: cur.selectedSkin,
     activeRun: activeRun !== undefined ? activeRun : cur.activeRun,
   };
   writeSave(updated);
   return updated;
+}
+
+export function addCrystals(amount: number): SaveStats {
+  const cur = loadSave();
+  cur.crystals = Math.max(0, cur.crystals + Math.round(amount));
+  writeSave(cur);
+  return cur;
+}
+
+export function buyMetaUpgrade(id: keyof MetaUpgrades): { ok: boolean; save: SaveStats } {
+  const cur = loadSave();
+  const def = META_UPGRADES.find((u) => u.id === id);
+  if (!def) return { ok: false, save: cur };
+  const rank = cur.metaRanks[id] || 0;
+  if (rank >= def.maxRank) return { ok: false, save: cur };
+  const cost = def.baseCost + rank * def.costStep;
+  if (cur.crystals < cost) return { ok: false, save: cur };
+  cur.crystals -= cost;
+  cur.metaRanks[id] = rank + 1;
+  writeSave(cur);
+  return { ok: true, save: cur };
+}
+
+export function markOnboardingDone(): SaveStats {
+  const cur = loadSave();
+  if (!cur.onboardingDone) {
+    cur.onboardingDone = true;
+    writeSave(cur);
+  }
+  return cur;
 }
 
 export function clearActiveCheckpoint(): SaveStats {
