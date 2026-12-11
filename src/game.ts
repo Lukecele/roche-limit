@@ -2909,14 +2909,20 @@ export class RocheGame {
     this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, this.consumePendingPlanets(), this.buildCheckpointPayload());
     const wrap = document.createElement('div');
     wrap.className = 'card-draft';
+    const lowerMode: DifficultyMode | null =
+      this.difficulty === 'brutal' ? 'hard' : this.difficulty === 'hard' ? 'easy' : null;
+    const lowerBtnHtml = lowerMode
+      ? `<button class="btn-restart" id="btn-retry-lower" style="border-color:${DIFFICULTIES[lowerMode].color};color:${DIFFICULTIES[lowerMode].color};">⬇ ${DIFFICULTIES[lowerMode].label} (RETRY LV ${this.sector})</button>`
+      : '';
     wrap.innerHTML = `
-      <div class="draft-kicker">CORE SHATTERED • LEVEL ${this.sector}/${MAX_GALAXY_LEVEL}</div>
+      <div class="draft-kicker">CORE SHATTERED • ${this.diffCfg.label} • LEVEL ${this.sector}/${MAX_GALAXY_LEVEL}</div>
       <h2>DESTROYED AT MASS ${Math.round(this.playerMass)}</h2>
       <p style="margin: 10px 0 18px; color: #94a3b8">
         Absorbed: <b>${this.devouredCount}</b> • Score: <b>${this.score.toLocaleString()}</b> • Best: <b>${this.saveStats.bestScore.toLocaleString()}</b>
       </p>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
         <button class="btn-launch" id="btn-retry-lv">RETRY LEVEL ${this.sector}</button>
+        ${lowerBtnHtml}
         <button class="btn-hangar" id="btn-gameover-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals + this.pendingCrystals})</button>
         <button class="btn-restart" id="btn-restart-one">RESTART FROM LV 1</button>
       </div>
@@ -2933,6 +2939,24 @@ export class RocheGame {
         this.beginNextLevel(cfg, 'LEVEL RETRY', '#38bdf8');
       });
     });
+    const lowerBtn = wrap.querySelector<HTMLButtonElement>('#btn-retry-lower');
+    if (lowerBtn && lowerMode) {
+      lowerBtn.addEventListener('click', () => {
+        if (performance.now() < this.modalLockUntil) return;
+        lowerBtn.disabled = true;
+        if (crazy.isSdkReady()) lowerBtn.textContent = 'LOADING...';
+        this.difficulty = lowerMode;
+        this.saveStats = setDifficulty(lowerMode);
+        if (lowerMode === 'easy') this.mutTimers = {};
+        this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, 0, this.buildCheckpointPayload());
+        this.runMidgameAd(() => {
+          this.dead = false;
+          this.score = Math.round(this.score * 0.75);
+          const cfg = buildLevelConfig(this.sector);
+          this.beginNextLevel(cfg, `SWITCHED TO ${DIFFICULTIES[lowerMode].label}`, DIFFICULTIES[lowerMode].color);
+        });
+      });
+    }
     wrap.querySelector('#btn-gameover-hangar')!.addEventListener('click', () => {
       if (this.adInFlight || performance.now() < this.modalLockUntil) return;
       this.startNewRun(true);
