@@ -117,7 +117,9 @@ export class RocheGame {
   private pointerScreen = { x: 0, y: 0 };
   private pointerActive = false;
   private steerPointerId: number | null = null;
+  private boostPointerId: number | null = null;
   private hitstopTimer = 0;
+  private slingshotBoostTimer = 0;
   private planetContactCooldown = new Map<number, number>();
 
   private xp = 0;
@@ -388,10 +390,14 @@ export class RocheGame {
     const touchBoost = document.getElementById('btn-touch-boost')!;
     touchBoost.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      this.boostPointerId = e.pointerId;
+      touchBoost.setPointerCapture?.(e.pointerId);
       this.spaceDown = true;
       touchBoost.classList.add('active');
     });
-    const releaseTouchBoost = () => {
+    const releaseTouchBoost = (e: PointerEvent) => {
+      if (e.type !== 'pointercancel' && this.boostPointerId !== null && e.pointerId !== this.boostPointerId) return;
+      this.boostPointerId = null;
       this.spaceDown = false;
       touchBoost.classList.remove('active');
     };
@@ -405,6 +411,7 @@ export class RocheGame {
     this.pointerScreen = { x: this.app.screen.width * 0.65, y: this.app.screen.height * 0.5 };
 
     canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerId === this.boostPointerId) return;
       if (e.pointerType === 'touch' && this.steerPointerId !== null && e.pointerId !== this.steerPointerId) return;
       const rect = canvas.getBoundingClientRect();
       this.pointerScreen.x = e.clientX - rect.left;
@@ -413,9 +420,10 @@ export class RocheGame {
     });
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (document.visibilityState === 'visible') audio.setPageHidden(false);
       audio.startMusic();
       if (e.pointerType === 'touch') {
-        this.steerPointerId = e.pointerId;
+        if (this.steerPointerId === null) this.steerPointerId = e.pointerId;
       } else {
         this.pointerDown = true;
       }
@@ -464,7 +472,7 @@ export class RocheGame {
         }
       }
       if (e.code === 'KeyR' && !this.paused && !this.inIntro) {
-        crazy.gameplayStop();
+        if (!this.dead) crazy.gameplayStop();
         this.startNewRun(false);
       }
     });
@@ -513,6 +521,7 @@ export class RocheGame {
     this.mutRanks = {};
     this.planetContactCooldown.clear();
     this.hitstopTimer = 0;
+    this.slingshotBoostTimer = 0;
     const destroyLayerChildren = (c: Container) => {
       for (const ch of c.removeChildren()) ch.destroy({ children: true });
     };
@@ -905,8 +914,8 @@ export class RocheGame {
   }
 
   private spawnPlayer(): void {
-    this.playerContainer.removeChildren();
-    this.playerAura.clear();
+    this.playerContainer = new Container();
+    this.playerAura = new Graphics();
     this.playerSprite = new Sprite(this.textures.asteroid);
     this.playerSprite.anchor.set(0.5);
     this.playerSprite.tint = 0x7dd3fc;
@@ -977,7 +986,7 @@ export class RocheGame {
       sprite.position.set(spec.x, spec.y);
       this.entityLayer.addChild(sprite);
 
-      const well = createGravityWellMesh(spec.radius * 2.8, spec.wellColor, 1 / spec.rocheMult);
+      const well = createGravityWellMesh(spec.radius * 2.8, spec.wellColor, spec.rocheMult / 2.8);
       well.mesh.position.set(spec.x, spec.y);
       this.wellLayer.addChild(well.mesh);
 
@@ -1335,6 +1344,7 @@ export class RocheGame {
     }
 
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.slingshotBoostTimer > 0) this.slingshotBoostTimer = Math.max(0, this.slingshotBoostTimer - dt);
     if (this.overdriveTimer > 0) {
       this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
       if (this.overdriveTimer === 0) this.redrawPlayerVisuals();
@@ -1399,12 +1409,13 @@ export class RocheGame {
   }
 
   private updateRocheWells(dt: number): void {
-    if (!this.playerBody) return;
+    if (!this.playerBody || this.paused || this.dead) return;
     const pPos = this.playerBody.translation();
-    const pVel = this.playerBody.linvel();
-    const pSpd = Math.hypot(pVel.x, pVel.y);
 
     for (const pe of this.planets) {
+      if (!this.entities.has(pe.id) || this.paused || this.dead) continue;
+      const curVel = this.playerBody.linvel();
+      const pSpd = Math.hypot(curVel.x, curVel.y);
       const bPos = pe.body.translation();
       const wellR = pe.radius * 2.8;
       const dx = bPos.x - pPos.x;
@@ -1414,7 +1425,7 @@ export class RocheGame {
       if (dist > pe.radius + 4 && dist < wellR) {
         const pull = (1 - dist / wellR) * 95;
         this.playerBody.setLinvel(
-          { x: pVel.x + (dx / dist) * pull * dt, y: pVel.y + (dy / dist) * pull * dt },
+          { x: curVel.x + (dx / dist) * pull * dt, y: curVel.y + (dy / dist) * pull * dt },
           true,
         );
 
@@ -1423,10 +1434,11 @@ export class RocheGame {
         if (Math.abs(dist - rocheR) < 28 && pSpd > 210 && this.timeSec >= (pe.slingshotCooldownUntil || 0)) {
           const rx = dx / dist;
           const ry = dy / dist;
-          const tangSpeed = Math.abs(pVel.x * -ry + pVel.y * rx);
+          const tangSpeed = Math.abs(curVel.x * -ry + curVel.y * rx);
           if (tangSpeed > 175) {
             pe.slingshotCooldownUntil = this.timeSec + 2.5;
-            this.playerBody.setLinvel({ x: pVel.x * 1.35, y: pVel.y * 1.35 }, true);
+            this.slingshotBoostTimer = 0.85;
+            this.playerBody.setLinvel({ x: curVel.x * 1.35, y: curVel.y * 1.35 }, true);
             this.boostFuel = Math.min(100, this.boostFuel + 25);
             this.spawnFloatText(pPos.x, pPos.y - 24, 'ROCHE SLINGSHOT!', 0x38bdf8);
             audio.slingshot();
@@ -1437,9 +1449,11 @@ export class RocheGame {
 
     // Gentle gravity pull & tidal shatter on asteroids near planets
     for (const ent of Array.from(this.entities.values())) {
+      if (!this.entities.has(ent.id) || this.paused || this.dead) continue;
       if (ent.kind !== 'asteroid' && ent.kind !== 'shard') continue;
       const ePos = ent.body.translation();
       for (const pe of this.planets) {
+        if (!this.entities.has(pe.id)) continue;
         const bPos = pe.body.translation();
         const dx = bPos.x - ePos.x;
         const dy = bPos.y - ePos.y;
@@ -1613,7 +1627,7 @@ export class RocheGame {
       this.boostFuel = Math.min(100, this.boostFuel + (20 + speedRank * 7) * metaBoost * dt);
     }
 
-    const targetSpeed = this.boosting ? maxCruise * 1.85 : maxCruise;
+    const targetSpeed = (this.boosting ? maxCruise * 1.85 : maxCruise) * (this.slingshotBoostTimer > 0 ? 1.35 : 1.0);
 
     // Optional keyboard steering (WASD / Arrow keys) coexists seamlessly with mouse steering
     let kx = 0;
@@ -1814,7 +1828,10 @@ export class RocheGame {
   }
 
   private updateMoonlets(dt: number): void {
-    const desired = Math.min(5, (this.mutRanks.orbiter || 0) + (this.saveStats.metaRanks.orbiter || 0));
+    const totalOrb = (this.mutRanks.orbiter || 0) + (this.saveStats.metaRanks.orbiter || 0);
+    const desired = Math.min(5, totalOrb);
+    const extraOrb = Math.max(0, totalOrb - 5);
+    const orbScale = 1 + extraOrb * 0.2;
     while (this.moonlets.length < desired) {
       const s = new Sprite(this.textures.shard2);
       s.anchor.set(0.5);
@@ -1839,16 +1856,17 @@ export class RocheGame {
 
       // Moonlets chip unlocked planets and smaller asteroids/hunters while moving
       for (const ent of Array.from(this.entities.values())) {
+        if (!this.entities.has(ent.id) || this.paused || this.dead) continue;
         if (ent.kind !== 'planet' && ent.kind !== 'hunter' && ent.kind !== 'asteroid') continue;
         const ePos = ent.body.translation();
         if (Math.hypot(mx - ePos.x, my - ePos.y) < ent.radius + 13) {
           if (ent.kind === 'planet') {
             const pe = ent as PlanetEntity;
             if (this.playerMass >= pe.spec.massReq) {
-              this.damagePlanet(pe, (28 + this.sector * 0.12) * dt, mx, my);
+              this.damagePlanet(pe, (28 + this.sector * 0.12) * orbScale * dt, mx, my);
             }
           } else if (this.playerMass >= ent.massScore * 0.96) {
-            ent.hp -= 16 * dt * 10;
+            ent.hp -= 16 * orbScale * dt * 10;
             if (ent.hp <= 0) this.absorbEntity(ent);
           }
         }
@@ -1875,16 +1893,18 @@ export class RocheGame {
       const e1 = this.entities.get(id1);
       const e2 = this.entities.get(id2);
       if (!e1 || !e2) return;
+      const totalBlaze = (this.mutRanks.blaze || 0) + (this.saveStats.metaRanks.blaze || 0);
+      const mineDmg = 25 + totalBlaze * 4;
       const handleMineHit = (mine: EntityBase, target: EntityBase) => {
         this.destroyEntity(mine.id);
         const tPos = target.body.translation();
         if (target.kind === 'planet') {
           const pe = target as PlanetEntity;
           if (this.playerMass >= pe.spec.massReq) {
-            this.damagePlanet(pe, 25, tPos.x, tPos.y);
+            this.damagePlanet(pe, mineDmg, tPos.x, tPos.y);
           }
         } else if (this.playerMass >= target.massScore * 0.96) {
-          target.hp -= 35;
+          target.hp -= mineDmg + 10;
           if (target.hp <= 0) this.absorbEntity(target);
         }
       };
@@ -2039,6 +2059,7 @@ export class RocheGame {
       this.shakeAmp = Math.max(this.shakeAmp, 8);
       audio.shatter(0.65);
       for (const other of Array.from(this.entities.values())) {
+        if (!this.entities.has(other.id) || this.paused || this.dead) continue;
         const oPos = other.body.translation();
         if (Math.hypot(oPos.x - pos.x, oPos.y - pos.y) > 220) continue;
         if (other.kind === 'planet') {
@@ -2150,6 +2171,9 @@ export class RocheGame {
     this.pointerDown = false;
     this.spaceDown = false;
     this.boosting = false;
+    this.steerPointerId = null;
+    this.boostPointerId = null;
+    document.getElementById('btn-touch-boost')?.classList.remove('active');
     this.keysDown.clear();
     if (this.playerBody) this.playerBody.setLinvel({ x: 0, y: 0 }, true);
   }
@@ -2279,7 +2303,7 @@ export class RocheGame {
       <h2>READY FOR LEVEL ${nextLv}?</h2>
       <div class="sector-stats">
         <span><b>Bonus:</b> +5 💎</span>
-        <span><b>Start Mass:</b> ${nextCfg.startMass + (this.saveStats.metaRanks.mass || 0) * 4}</span>
+        <span><b>Start Mass:</b> ${nextCfg.startMass + Math.round((this.saveStats.metaRanks.mass || 0) * 2.5)}</span>
         <span><b>Target:</b> ${nextCfg.planetCount} Planets</span>
         <span><b>Hull:</b> 100%</span>
       </div>
@@ -2324,6 +2348,7 @@ export class RocheGame {
     this.planetContactCooldown.clear();
     this.bossPulseTimer = 0;
     this.hitstopTimer = 0;
+    this.slingshotBoostTimer = 0;
     for (const ch of this.wellLayer.removeChildren()) ch.destroy({ children: true });
     for (const ch of this.entityLayer.removeChildren()) ch.destroy({ children: true });
     for (const ch of this.uiWorldLayer.removeChildren()) ch.destroy({ children: true });
@@ -2602,7 +2627,7 @@ export class RocheGame {
     const cx = w * 0.5;
     const cy = h * 0.5;
     const margin = 42;
-    const topMargin = w < 720 ? 110 : 68;
+    const topMargin = h <= 540 ? 52 : w < 720 ? 105 : 68;
 
     for (const pe of this.planets) {
       const sx = cx + (pe.spec.x - this.camX) * this.camZoom;

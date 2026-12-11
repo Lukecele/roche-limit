@@ -47,6 +47,7 @@ class AudioEngine {
     } else if (this.isEnabled() && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this.syncMusicGain();
   }
 
   setEnabled(on: boolean) {
