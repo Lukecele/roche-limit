@@ -14,6 +14,8 @@ export interface MetaUpgrades {
   mass: number;
   boost: number;
   magnet: number;
+  orbiter: number;
+  blaze: number;
 }
 
 export interface MetaUpgradeDef {
@@ -29,7 +31,9 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
   { id: 'hull', name: 'TITAN HULL', desc: '+15 Max Hull HP per rank', maxRank: 5, baseCost: 15, costStep: 15 },
   { id: 'mass', name: 'DENSE CORE', desc: '+4 Starting Mass per rank', maxRank: 5, baseCost: 20, costStep: 20 },
   { id: 'boost', name: 'FUSION TANK', desc: '+12% Boost Recharge per rank', maxRank: 5, baseCost: 18, costStep: 18 },
-  { id: 'magnet', name: 'VOID SIPHON', desc: '+12px Base Pull Radius per rank', maxRank: 5, baseCost: 22, costStep: 22 },
+  { id: 'magnet', name: 'VOID SIPHON', desc: '+12px Pull Radius per rank', maxRank: 5, baseCost: 22, costStep: 22 },
+  { id: 'orbiter', name: 'ORBITAL MOONS', desc: '+1 orbiting moon striker', maxRank: 4, baseCost: 30, costStep: 30 },
+  { id: 'blaze', name: 'PLASMA WAKE', desc: 'Boosting drops plasma mines', maxRank: 3, baseCost: 35, costStep: 35 },
 ];
 
 export interface SaveStats {
@@ -47,7 +51,7 @@ export interface SaveStats {
 
 const KEY = 'roche_limit_save_v1';
 
-const DEFAULT_META: MetaUpgrades = { hull: 0, mass: 0, boost: 0, magnet: 0 };
+const DEFAULT_META: MetaUpgrades = { hull: 0, mass: 0, boost: 0, magnet: 0, orbiter: 0, blaze: 0 };
 
 const DEFAULT_SAVE: SaveStats = {
   bestScore: 0,
@@ -96,6 +100,8 @@ export function loadSave(): SaveStats {
       mass: Math.max(lMeta?.mass || 0, cMeta?.mass || 0),
       boost: Math.max(lMeta?.boost || 0, cMeta?.boost || 0),
       magnet: Math.max(lMeta?.magnet || 0, cMeta?.magnet || 0),
+      orbiter: Math.max(lMeta?.orbiter || 0, cMeta?.orbiter || 0),
+      blaze: Math.max(lMeta?.blaze || 0, cMeta?.blaze || 0),
     },
     onboardingDone: !!(local?.onboardingDone || cloud?.onboardingDone),
     selectedSkin: cloud?.selectedSkin || local?.selectedSkin || 'ice',

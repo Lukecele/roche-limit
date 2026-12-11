@@ -167,8 +167,6 @@ export class RocheGame {
   private hudHpVal!: HTMLElement;
   private hudBoostFill!: HTMLElement;
   private hudBoostVal!: HTMLElement;
-  private hudXpFill!: HTMLElement;
-  private hudLvl!: HTMLElement;
   private hudHint!: HTMLElement;
   private skillBar!: HTMLElement;
   private comboBadge!: HTMLElement;
@@ -264,11 +262,6 @@ export class RocheGame {
               <div class="bar"><i id="hud-boost-fill" style="width:100%;background:linear-gradient(90deg,#0284c7,#22d3ee)"></i></div>
               <b id="hud-boost-val">100%</b>
             </div>
-            <div class="bar-row">
-              <span>EVOLVE</span>
-              <div class="bar"><i id="hud-xp-fill" style="width:0%;background:linear-gradient(90deg,#a855f7,#ec4899)"></i></div>
-              <b id="hud-lvl">LVL 1</b>
-            </div>
           </div>
           <div class="hud-actions">
             <button id="btn-pause" title="Pause & Skill Tree (P)">⏸ PAUSE (P)</button>
@@ -327,14 +320,12 @@ export class RocheGame {
       this.userPaused = true;
       this.paused = true;
       crazy.gameplayStop();
-      this.showHangarOverlay(true);
+      this.showHangarOverlay('pause');
     });
     this.hudHpFill = document.getElementById('hud-hp-fill')!;
     this.hudHpVal = document.getElementById('hud-hp-val')!;
     this.hudBoostFill = document.getElementById('hud-boost-fill')!;
     this.hudBoostVal = document.getElementById('hud-boost-val')!;
-    this.hudXpFill = document.getElementById('hud-xp-fill')!;
-    this.hudLvl = document.getElementById('hud-lvl')!;
     this.hudHint = document.getElementById('hud-hint')!;
     this.skillBar = document.getElementById('skill-bar')!;
     this.comboBadge = document.getElementById('combo-badge')!;
@@ -617,7 +608,7 @@ export class RocheGame {
     this.modalBox.appendChild(card);
   }
 
-  private showHangarOverlay(returnToPause = false): void {
+  private showHangarOverlay(returnMode: 'intro' | 'pause' | 'sector' = 'intro', nextCfgForSector?: LevelConfig): void {
     this.saveStats = loadSave();
     const card = document.createElement('div');
     card.className = 'intro-card';
@@ -636,13 +627,16 @@ export class RocheGame {
         </div>`;
     }).join('');
 
+    const backLabel =
+      returnMode === 'pause' ? 'BACK TO PAUSE' : returnMode === 'sector' ? `START LEVEL ${nextCfgForSector?.level || this.sector + 1}` : 'BACK TO LAUNCH';
+
     card.innerHTML = `
       <div class="intro-badge">PERMANENT CORE LAB</div>
       <h2 style="margin:0 0 8px;font-size:24px;">STAR HANGAR</h2>
       <div class="crystal-pill">💎 ${this.saveStats.crystals.toLocaleString()} VOID CRYSTALS</div>
       <div class="hangar-grid">${itemsHtml}</div>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
-        <button class="btn-launch" id="btn-hangar-back">${returnToPause ? 'BACK TO PAUSE' : 'BACK TO LAUNCH'}</button>
+        <button class="btn-launch" id="btn-hangar-back">${backLabel}</button>
       </div>
     `;
     card.querySelectorAll<HTMLButtonElement>('.hangar-buy').forEach((btn) => {
@@ -652,7 +646,7 @@ export class RocheGame {
         this.saveStats = res.save;
         if (res.ok) {
           audio.fanfare();
-          if (returnToPause) {
+          if (returnMode !== 'intro') {
             if (id === 'hull') {
               this.playerMaxHp += 15;
               this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 15);
@@ -666,15 +660,17 @@ export class RocheGame {
           }
           this.resizePlayerCollider();
           this.syncHud();
-          this.showHangarOverlay(returnToPause);
+          this.showHangarOverlay(returnMode, nextCfgForSector);
         }
       });
     });
     card.querySelector('#btn-hangar-back')!.addEventListener('click', () => {
-      if (returnToPause) {
+      if (returnMode === 'pause') {
         this.userPaused = false;
         this.paused = false;
         this.toggleUserPause();
+      } else if (returnMode === 'sector' && nextCfgForSector) {
+        this.beginNextLevel(nextCfgForSector, '+5 💎 CLEAR BONUS', '#fde047');
       } else {
         this.showIntroOverlay();
       }
@@ -1396,10 +1392,6 @@ export class RocheGame {
         audio.dustPop(this.dustStreak++);
         const newR = this.radiusFromMass(this.playerMass);
         if (Math.abs(newR - this.playerRadius) >= 1.2) this.resizePlayerCollider();
-        if (this.xp >= this.xpNeed) {
-          this.levelUp();
-          break;
-        }
         continue;
       }
 
@@ -1420,9 +1412,10 @@ export class RocheGame {
     this.boosting = wantBoost;
     if (this.boosting) {
       this.boostFuel = Math.max(0, this.boostFuel - 34 * dt);
-      if ((this.mutRanks.blaze || 0) > 0) {
+      if ((this.saveStats.metaRanks.blaze || 0) > 0) {
         this.mineTimer += dt;
-        if (this.mineTimer > 0.32) {
+        const mineInterval = Math.max(0.18, 0.36 - (this.saveStats.metaRanks.blaze || 0) * 0.06);
+        if (this.mineTimer > mineInterval) {
           this.mineTimer = 0;
           this.spawnPlasmaMine(pos.x, pos.y);
         }
@@ -1642,7 +1635,7 @@ export class RocheGame {
   }
 
   private updateMoonlets(dt: number): void {
-    const desired = Math.min(4, this.mutRanks.orbiter || 0);
+    const desired = Math.min(4, this.saveStats.metaRanks.orbiter || 0);
     while (this.moonlets.length < desired) {
       const s = new Sprite(this.textures.shard2);
       s.anchor.set(0.5);
@@ -1746,7 +1739,6 @@ export class RocheGame {
         audio.fanfare();
         this.destroyEntity(ent.id);
         this.resizePlayerCollider();
-        if (this.xp >= this.xpNeed) this.levelUp();
         continue;
       }
 
@@ -1851,10 +1843,6 @@ export class RocheGame {
     if (Math.abs(newR - this.playerRadius) >= 1.2) {
       this.resizePlayerCollider();
     }
-
-    if (this.xp >= this.xpNeed) {
-      this.levelUp();
-    }
   }
 
   private damagePlanet(pe: PlanetEntity, dmg: number, hitX: number, hitY: number): void {
@@ -1896,8 +1884,6 @@ export class RocheGame {
 
       if (this.planets.length === 0) {
         this.advanceToNextLevel();
-      } else if (this.xp >= this.xpNeed) {
-        this.levelUp();
       }
     }
   }
@@ -2061,63 +2047,40 @@ export class RocheGame {
 
     const nextLv = this.sector + 1;
     const nextCfg = buildLevelConfig(nextLv);
+    this.saveStats = addCrystals(5);
     this.saveStats = recordRunProgress(this.score, this.playerMass, nextLv, 0, {
       ...this.buildCheckpointPayload(),
       level: nextLv,
     });
 
-    let chosenId: string | null = null;
-    let chosenRank = 1;
-    let chosenColor = '#22d3ee';
-
     const wrap = document.createElement('div');
     wrap.className = 'sector-box';
-    const hasChoices = this.availableCards().length > 0;
     wrap.innerHTML = `
       <div class="draft-kicker">LEVEL ${this.sector}/${MAX_GALAXY_LEVEL} CLEARED!</div>
       <h2>READY FOR LEVEL ${nextLv}?</h2>
       <div class="sector-stats">
-        <span><b>Skill Tree:</b> Kept</span>
-        <span><b>Start Mass:</b> ${nextCfg.startMass}</span>
+        <span><b>Bonus:</b> +5 💎</span>
+        <span><b>Start Mass:</b> ${nextCfg.startMass + (this.saveStats.metaRanks.mass || 0) * 4}</span>
         <span><b>Target:</b> ${nextCfg.planetCount} Planets</span>
         <span><b>Hull:</b> 100%</span>
       </div>
-      <p style="margin:0 0 10px;color:#cbd5e1;font-size:12.5px;">
-        ${hasChoices ? `1) Pick a <b>Bonus Skill</b> → 2) Tap <b>START LEVEL ${nextLv}</b>` : `All Skills Maxed! Tap <b>START LEVEL ${nextLv}</b>`}
-      </p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn-hangar" id="btn-sector-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals})</button>
+      </div>
     `;
 
     const launchBtn = document.createElement('button');
     launchBtn.className = 'btn-next-level';
-    launchBtn.disabled = hasChoices;
-    launchBtn.textContent = hasChoices ? `PICK A SKILL TO START LV ${nextLv}` : `START LEVEL ${nextLv}`;
-
-    const grid = this.buildMutationDraftGrid((cardId, rank, color, btn) => {
-      chosenId = cardId;
-      chosenRank = rank;
-      chosenColor = color;
-      grid.querySelectorAll('.mut-card').forEach((el) => el.classList.remove('picked'));
-      btn.classList.add('picked');
-      launchBtn.disabled = false;
-      launchBtn.textContent = `START LEVEL ${nextLv}`;
-    }, false);
-
+    launchBtn.textContent = `START LEVEL ${nextLv}`;
     launchBtn.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
-      if (hasChoices && !chosenId) return;
-      if (chosenId) {
-        this.mutRanks[chosenId] = chosenRank;
-        if (chosenId === 'armor') {
-          this.playerMaxHp += 35;
-        }
-        const card = CARDS.find((c) => c.id === chosenId)!;
-        this.beginNextLevel(nextCfg, `${card.name} RANK ${chosenRank}`, chosenColor);
-      } else {
-        this.beginNextLevel(nextCfg, `MAX SKILL BONUS`, '#4ade80');
-      }
+      this.beginNextLevel(nextCfg, '+5 💎 CLEAR BONUS', '#fde047');
+    });
+    wrap.querySelector('#btn-sector-hangar')!.addEventListener('click', () => {
+      if (performance.now() < this.modalLockUntil) return;
+      this.showHangarOverlay('sector', nextCfg);
     });
 
-    if (hasChoices) wrap.appendChild(grid);
     wrap.appendChild(launchBtn);
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
@@ -2144,8 +2107,9 @@ export class RocheGame {
     this.uiWorldLayer.removeChildren();
     this.particles.update(99);
 
-    this.playerMass = cfg.startMass;
+    this.playerMass = cfg.startMass + (this.saveStats.metaRanks.mass || 0) * 4;
     this.playerRadius = this.radiusFromMass(this.playerMass);
+    this.playerMaxHp = 100 + (this.saveStats.metaRanks.hull || 0) * 15;
     this.playerHp = this.playerMaxHp;
     this.boostFuel = 100;
     this.invulnTimer = 2.2;
@@ -2199,25 +2163,17 @@ export class RocheGame {
     this.userPaused = true;
     this.paused = true;
     crazy.gameplayStop();
-    const skillsHtml = CARDS.map((c) => {
-      const r = this.mutRanks[c.id] || 0;
-      return `<div class="rule-pill" style="border-color:${r > 0 ? c.color : 'rgba(148,163,184,0.18)'}">
-        <b style="color:${c.color}">${c.icon} ${c.name} (${r > 0 ? 'RANK ' + r : 'LOCKED'})</b>
-        <span>${c.desc}</span>
-      </div>`;
-    }).join('');
 
     const wrap = document.createElement('div');
     wrap.className = 'intro-card';
     wrap.innerHTML = `
       <div class="intro-badge">PAUSED • LEVEL ${this.sector}/${MAX_GALAXY_LEVEL}</div>
-      <h2 style="margin:0 0 14px;font-size:26px;">SKILL TREE &amp; CONTROLS</h2>
+      <h2 style="margin:0 0 14px;font-size:26px;">GAME PAUSED</h2>
       <div class="intro-controls" style="margin-bottom:14px;">
         <div class="ctrl-item"><b>STEER</b><span>Mouse / WASD or Drag</span></div>
         <div class="ctrl-item"><b>BOOST</b><span>Hold Click / Space / BOOST btn</span></div>
         <div class="ctrl-item"><b>RESUME</b><span>Press P or tap Resume</span></div>
       </div>
-      <div class="intro-rules" style="margin-bottom:12px;">${skillsHtml}</div>
       <div class="pause-actions">
         <button class="btn-launch" id="btn-resume">RESUME (P)</button>
         <button class="btn-hangar" id="btn-pause-hangar" style="padding:8px 12px;font-size:11px;">⚙ HANGAR (💎 ${this.saveStats.crystals})</button>
@@ -2227,7 +2183,7 @@ export class RocheGame {
       </div>
     `;
     wrap.querySelector('#btn-resume')!.addEventListener('click', () => this.toggleUserPause());
-    wrap.querySelector('#btn-pause-hangar')!.addEventListener('click', () => this.showHangarOverlay(true));
+    wrap.querySelector('#btn-pause-hangar')!.addEventListener('click', () => this.showHangarOverlay('pause'));
     const saveBtn = wrap.querySelector<HTMLButtonElement>('#btn-save-now')!;
     saveBtn.addEventListener('click', () => {
       this.saveProgress(true);
@@ -2554,8 +2510,6 @@ export class RocheGame {
     this.hudHpVal.textContent = `${Math.ceil(this.playerHp)}`;
     this.hudBoostFill.style.width = `${this.boostFuel}%`;
     this.hudBoostVal.textContent = `${Math.round(this.boostFuel)}%`;
-    this.hudXpFill.style.width = `${Math.min(100, (this.xp / this.xpNeed) * 100)}%`;
-    this.hudLvl.textContent = `LVL ${this.level}`;
 
     if (this.overdriveTimer > 0) {
       this.comboBadge.style.display = 'inline-block';

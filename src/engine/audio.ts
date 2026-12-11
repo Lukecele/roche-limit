@@ -51,7 +51,7 @@ class AudioEngine {
   private syncMusicGain() {
     if (this.musicMaster && this.ctx) {
       const active = this.isEnabled();
-      this.musicMaster.gain.setTargetAtTime(active ? 0.055 : 0.0, this.ctx.currentTime, 0.12);
+      this.musicMaster.gain.setTargetAtTime(active ? 0.032 : 0.0, this.ctx.currentTime, 0.14);
     }
   }
 
@@ -65,16 +65,22 @@ class AudioEngine {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
       this.ctx = new Ctx();
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 85;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3200;
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -14;
-      comp.knee.value = 18;
-      comp.ratio.value = 6;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.16;
+      comp.threshold.value = -18;
+      comp.knee.value = 20;
+      comp.ratio.value = 8;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.2;
       const masterGain = this.ctx.createGain();
-      masterGain.gain.value = 0.78;
-      comp.connect(masterGain).connect(this.ctx.destination);
-      this.masterOut = comp;
+      masterGain.gain.value = 0.42;
+      hp.connect(lp).connect(comp).connect(masterGain).connect(this.ctx.destination);
+      this.masterOut = hp;
 
       const len = Math.floor(this.ctx.sampleRate * 1.4);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -97,23 +103,23 @@ class AudioEngine {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(110 + power01 * 90, now);
-    osc.frequency.exponentialRampToValueAtTime(340 + power01 * 320, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(65, now + 0.34);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140 + power01 * 80, now);
+    osc.frequency.exponentialRampToValueAtTime(320 + power01 * 220, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.32);
 
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1200 + power01 * 1800, now);
-    lp.frequency.exponentialRampToValueAtTime(180, now + 0.34);
+    lp.frequency.setValueAtTime(900 + power01 * 700, now);
+    lp.frequency.exponentialRampToValueAtTime(260, now + 0.32);
 
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.02);
+    g.gain.linearRampToValueAtTime(0, now + 0.34);
 
     osc.connect(lp).connect(g).connect(this.out());
     osc.start(now);
-    osc.stop(now + 0.38);
+    osc.stop(now + 0.36);
   }
 
   /** Supersonic gravitational slingshot whip around a planet! */
@@ -135,42 +141,40 @@ class AudioEngine {
     osc.stop(now + 0.45);
   }
 
-  /** Crunch/shatter impact scaled by collision impulse. */
+  /** Smooth thump impact scaled by collision impulse (no speaker rattle). */
   shatter(intensity01: number) {
     const ctx = this.ensure();
     if (!ctx || !this.noiseBuf) return;
     const now = ctx.currentTime;
-    if (now - this.lastShatterAt < 0.055) return;
+    if (now - this.lastShatterAt < 0.065) return;
     this.lastShatterAt = now;
     const k = Math.max(0.15, Math.min(1, intensity01));
 
-    // Sub punch with smooth attack
     const osc = ctx.createOscillator();
     const og = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(145 - k * 55, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.18 + k * 0.28);
-    og.gain.setValueAtTime(0.001, now);
-    og.gain.linearRampToValueAtTime(0.11 + k * 0.1, now + 0.012);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.22 + k * 0.3);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(160 - k * 35, now);
+    osc.frequency.exponentialRampToValueAtTime(82, now + 0.16 + k * 0.18);
+    og.gain.setValueAtTime(0, now);
+    og.gain.linearRampToValueAtTime(0.08 + k * 0.06, now + 0.015);
+    og.gain.linearRampToValueAtTime(0, now + 0.2 + k * 0.2);
     osc.connect(og).connect(this.out());
     osc.start(now);
-    osc.stop(now + 0.56);
+    osc.stop(now + 0.44);
 
-    // Filtered rock crunch noise
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const bp = ctx.createBiquadFilter();
-    bp.type = 'lowpass';
-    bp.frequency.setValueAtTime(1100 - k * 450, now);
-    bp.frequency.exponentialRampToValueAtTime(180, now + 0.22 + k * 0.25);
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.Q.value = 1.4;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.001, now);
-    ng.gain.linearRampToValueAtTime(0.08 + k * 0.08, now + 0.01);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24 + k * 0.26);
+    ng.gain.setValueAtTime(0, now);
+    ng.gain.linearRampToValueAtTime(0.025 + k * 0.02, now + 0.012);
+    ng.gain.linearRampToValueAtTime(0, now + 0.16 + k * 0.12);
     src.connect(bp).connect(ng).connect(this.out());
     src.start(now);
-    src.stop(now + 0.54);
+    src.stop(now + 0.34);
   }
 
   /** Ascending crystalline pitch on debris absorption combo. */
@@ -228,15 +232,15 @@ class AudioEngine {
     const osc = ctx.createOscillator();
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1600, now);
-    lp.frequency.exponentialRampToValueAtTime(360, now + 0.13);
+    lp.frequency.setValueAtTime(1100, now);
+    lp.frequency.exponentialRampToValueAtTime(320, now + 0.13);
     const g = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(620, now);
-    osc.frequency.exponentialRampToValueAtTime(160, now + 0.13);
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.065, now + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(560, now);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.13);
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.012);
+    g.gain.linearRampToValueAtTime(0, now + 0.14);
     osc.connect(lp).connect(g).connect(this.out());
     osc.start(now);
     osc.stop(now + 0.15);
@@ -271,7 +275,7 @@ class AudioEngine {
       lp.type = 'lowpass';
       lp.frequency.value = 760;
       const g = ctx.createGain();
-      g.gain.value = this.enabled ? 0.055 : 0.0;
+      g.gain.value = this.enabled ? 0.032 : 0.0;
       g.connect(lp).connect(this.out());
       this.musicFilter = lp;
       this.musicMaster = g;
@@ -303,35 +307,36 @@ class AudioEngine {
         const semi = biomeSemitones[(this.musicLevel - 1) % biomeSemitones.length];
         const pitchMult = Math.pow(2, semi / 12);
 
-        // Warm pad swell at start of each bar
+        // Warm pad swell at start of each bar (pure sine/triangle, no harsh sawtooth)
         if (beat === 0) {
           c.notes.slice(0, 3).forEach((freq, idx) => {
             const osc = this.ctx!.createOscillator();
             const ng = this.ctx!.createGain();
-            osc.type = this.musicDanger && idx === 2 ? 'sawtooth' : idx === 0 ? 'triangle' : 'sine';
+            osc.type = idx === 0 ? 'triangle' : 'sine';
             osc.frequency.setValueAtTime(freq * pitchMult, now);
-            osc.detune.setValueAtTime(idx % 2 === 0 ? 4 : -4, now);
-            ng.gain.setValueAtTime(0.001, now);
-            ng.gain.linearRampToValueAtTime(this.musicDanger ? 0.16 : 0.24, now + 0.35);
-            ng.gain.exponentialRampToValueAtTime(0.012, now + 2.4);
+            osc.detune.setValueAtTime(idx % 2 === 0 ? 3 : -3, now);
+            ng.gain.setValueAtTime(0, now);
+            ng.gain.linearRampToValueAtTime(0.14, now + 0.35);
+            ng.gain.linearRampToValueAtTime(0, now + 2.2);
             osc.connect(ng).connect(this.musicMaster!);
             osc.start(now);
-            osc.stop(now + 2.45);
+            osc.stop(now + 2.25);
           });
         }
 
-        // Sub bass pulse (double-time heartbeat when in danger status)
+        // Clean bass pulse (>= 100 Hz to prevent phone speaker rattle)
         if (beat === 0 || beat === 4 || (this.musicDanger && beat % 2 === 0)) {
           const sub = this.ctx.createOscillator();
           const sg = this.ctx.createGain();
-          sub.type = this.musicDanger ? 'triangle' : 'sine';
-          sub.frequency.setValueAtTime(c.bass * pitchMult, now);
-          sg.gain.setValueAtTime(0.001, now);
-          sg.gain.linearRampToValueAtTime(this.musicDanger ? 0.42 : 0.44, now + 0.03);
-          sg.gain.exponentialRampToValueAtTime(0.001, now + (this.musicDanger ? 0.28 : 0.8));
+          const bassHz = Math.max(100, c.bass * pitchMult * (c.bass * pitchMult < 95 ? 2 : 1));
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(bassHz, now);
+          sg.gain.setValueAtTime(0, now);
+          sg.gain.linearRampToValueAtTime(0.22, now + 0.03);
+          sg.gain.linearRampToValueAtTime(0, now + (this.musicDanger ? 0.25 : 0.65));
           sub.connect(sg).connect(this.musicMaster);
           sub.start(now);
-          sub.stop(now + 0.85);
+          sub.stop(now + 0.7);
         }
 
         // Subtle crystalline arp (octave lifted in Overdrive, tense minor in Danger)

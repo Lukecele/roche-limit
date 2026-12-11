@@ -245,7 +245,7 @@ export function buildLevelConfig(level: number): LevelConfig {
     const dist = Math.min(ARENA_RADIUS - 280, 440 + i * 210);
     const pal = PLANET_PALETTES[(lv + i * 2) % PLANET_PALETTES.length];
     const radius = Math.min(108, (isBoss ? 58 : 42) + i * 10 + Math.floor(lv * 0.12));
-    const req = Math.round(((38 + i * 22) * reqScale + startMass * 0.35) * (isBoss ? 1.18 : 1));
+    const req = Math.round(((28 + i * 20) * reqScale + startMass * 0.35) * (isBoss ? 1.18 : 1));
     const hp = Math.round((80 + i * 55) * hpScale * (isBoss ? 1.45 : 1));
 
     planets.push({
