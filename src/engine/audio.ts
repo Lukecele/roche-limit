@@ -4,11 +4,15 @@
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
+  private masterOut: AudioNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private enabled = true;
   private forcedMute = false;
   private combo = 0;
   private lastHit = 0;
+  private lastDustAt = 0;
+  private lastAbsorbAt = 0;
+  private lastShatterAt = 0;
   private musicTimer: number | null = null;
   private musicMaster: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
@@ -47,7 +51,7 @@ class AudioEngine {
   private syncMusicGain() {
     if (this.musicMaster && this.ctx) {
       const active = this.isEnabled();
-      this.musicMaster.gain.setTargetAtTime(active ? 0.065 : 0.0, this.ctx.currentTime, 0.12);
+      this.musicMaster.gain.setTargetAtTime(active ? 0.055 : 0.0, this.ctx.currentTime, 0.12);
     }
   }
 
@@ -61,6 +65,17 @@ class AudioEngine {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
       this.ctx = new Ctx();
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 18;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.16;
+      const masterGain = this.ctx.createGain();
+      masterGain.gain.value = 0.78;
+      comp.connect(masterGain).connect(this.ctx.destination);
+      this.masterOut = comp;
+
       const len = Math.floor(this.ctx.sampleRate * 1.4);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -69,6 +84,10 @@ class AudioEngine {
     }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     return this.ctx;
+  }
+
+  private out(): AudioNode {
+    return this.masterOut || this.ctx!.destination;
   }
 
   /** Elastic gravitational launch release. */
@@ -92,7 +111,7 @@ class AudioEngine {
     g.gain.linearRampToValueAtTime(0.18, now + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
 
-    osc.connect(lp).connect(g).connect(ctx.destination);
+    osc.connect(lp).connect(g).connect(this.out());
     osc.start(now);
     osc.stop(now + 0.38);
   }
@@ -109,9 +128,9 @@ class AudioEngine {
     osc.frequency.exponentialRampToValueAtTime(880, now + 0.18);
     osc.frequency.exponentialRampToValueAtTime(360, now + 0.42);
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.16, now + 0.06);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.06);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(this.out());
     osc.start(now);
     osc.stop(now + 0.45);
   }
@@ -121,34 +140,37 @@ class AudioEngine {
     const ctx = this.ensure();
     if (!ctx || !this.noiseBuf) return;
     const now = ctx.currentTime;
+    if (now - this.lastShatterAt < 0.055) return;
+    this.lastShatterAt = now;
     const k = Math.max(0.15, Math.min(1, intensity01));
 
-    // Sub punch
+    // Sub punch with smooth attack
     const osc = ctx.createOscillator();
     const og = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(160 - k * 70, now);
-    osc.frequency.exponentialRampToValueAtTime(26, now + 0.2 + k * 0.35);
-    og.gain.setValueAtTime(0.2 + k * 0.2, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.22 + k * 0.35);
-    osc.connect(og).connect(ctx.destination);
+    osc.frequency.setValueAtTime(145 - k * 55, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.18 + k * 0.28);
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.11 + k * 0.1, now + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.22 + k * 0.3);
+    osc.connect(og).connect(this.out());
     osc.start(now);
-    osc.stop(now + 0.6);
+    osc.stop(now + 0.56);
 
-    // Rock/hull crunch noise
+    // Filtered rock crunch noise
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1500 - k * 800, now);
-    bp.frequency.exponentialRampToValueAtTime(160, now + 0.25 + k * 0.3);
-    bp.Q.value = 0.85;
+    bp.type = 'lowpass';
+    bp.frequency.setValueAtTime(1100 - k * 450, now);
+    bp.frequency.exponentialRampToValueAtTime(180, now + 0.22 + k * 0.25);
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.14 + k * 0.18, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.25 + k * 0.3);
-    src.connect(bp).connect(ng).connect(ctx.destination);
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.08 + k * 0.08, now + 0.01);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24 + k * 0.26);
+    src.connect(bp).connect(ng).connect(this.out());
     src.start(now);
-    src.stop(now + 0.6);
+    src.stop(now + 0.54);
   }
 
   /** Ascending crystalline pitch on debris absorption combo. */
@@ -156,6 +178,8 @@ class AudioEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this.lastAbsorbAt < 0.035) return;
+    this.lastAbsorbAt = now;
     if (now - this.lastHit < 1.3) this.combo = Math.min(10, this.combo + 1);
     else this.combo = 0;
     this.lastHit = now;
@@ -166,9 +190,10 @@ class AudioEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(f, now);
     osc.frequency.exponentialRampToValueAtTime(f * 1.25, now + 0.12);
-    g.gain.setValueAtTime(0.09, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.01);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(this.out());
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -178,6 +203,8 @@ class AudioEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this.lastDustAt < 0.045) return;
+    this.lastDustAt = now;
     const scale = [587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
     const f = scale[step % scale.length];
     const osc = ctx.createOscillator();
@@ -185,9 +212,10 @@ class AudioEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(f, now);
     osc.frequency.exponentialRampToValueAtTime(f * 1.18, now + 0.06);
-    g.gain.setValueAtTime(0.042, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.036, now + 0.008);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(this.out());
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -198,13 +226,18 @@ class AudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1600, now);
+    lp.frequency.exponentialRampToValueAtTime(360, now + 0.13);
     const g = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.setValueAtTime(620, now);
     osc.frequency.exponentialRampToValueAtTime(160, now + 0.13);
-    g.gain.setValueAtTime(0.09, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.065, now + 0.01);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(lp).connect(g).connect(this.out());
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -220,9 +253,9 @@ class AudioEngine {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(f, t0);
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.11, t0 + 0.015);
+      g.gain.linearRampToValueAtTime(0.09, t0 + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
-      osc.connect(g).connect(ctx.destination);
+      osc.connect(g).connect(this.out());
       osc.start(t0);
       osc.stop(t0 + 0.3);
     });
@@ -238,8 +271,8 @@ class AudioEngine {
       lp.type = 'lowpass';
       lp.frequency.value = 760;
       const g = ctx.createGain();
-      g.gain.value = this.enabled ? 0.065 : 0.0;
-      g.connect(lp).connect(ctx.destination);
+      g.gain.value = this.enabled ? 0.055 : 0.0;
+      g.connect(lp).connect(this.out());
       this.musicFilter = lp;
       this.musicMaster = g;
     }
