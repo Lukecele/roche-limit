@@ -12,7 +12,7 @@ interface CrazySdkV3 {
     setItem: (key: string, value: string) => void;
   };
   user: {
-    isUserAccountAvailable: () => Promise<boolean> | boolean;
+    isUserAccountAvailable?: (() => Promise<boolean> | boolean) | boolean;
     getUser: () => Promise<CgUser | null>;
     showAuthPrompt: () => Promise<CgUser | null>;
     addAuthListener?: (cb: (user: CgUser | null) => void) => void;
@@ -34,6 +34,7 @@ class CrazyBridge {
   private user: CgUser | null = null;
   private accountAvailable = false;
   private gameplayActive = false;
+  private loadingActive = false;
 
   async init(onMuteChange?: (muted: boolean) => void): Promise<void> {
     // Also honor ?muteAudio=true query param for local CrazyGames QA testing
@@ -44,12 +45,10 @@ class CrazyBridge {
 
     const cg = (window as unknown as { CrazyGames?: { SDK?: CrazySdkV3 } }).CrazyGames?.SDK;
     if (!cg) return;
-    try {
-      await Promise.race([
-        cg.init(),
-        new Promise<void>((_, rej) => setTimeout(() => rej(new Error('cg timeout')), 2500)),
-      ]);
-      this.sdk = cg;
+    this.sdk = cg;
+    this.loadingStart();
+
+    const finishSetup = async () => {
       this.initialized = true;
       try {
         if (cg.game?.settings && typeof cg.game.settings.muteAudio === 'boolean') {
@@ -62,7 +61,9 @@ class CrazyBridge {
         });
       } catch {}
       try {
-        this.accountAvailable = !!(await cg.user?.isUserAccountAvailable?.());
+        const rawAvail = cg.user?.isUserAccountAvailable;
+        this.accountAvailable =
+          typeof rawAvail === 'function' ? !!(await rawAvail.call(cg.user)) : Boolean(rawAvail);
         if (this.accountAvailable) {
           this.user = await cg.user.getUser();
           cg.user.addAuthListener?.((u) => {
@@ -72,6 +73,16 @@ class CrazyBridge {
       } catch {
         // Guest mode fallback
       }
+    };
+
+    try {
+      const initPromise = cg.init().then(async () => {
+        await finishSetup();
+      });
+      await Promise.race([
+        initPromise,
+        new Promise<void>((resolve) => setTimeout(resolve, 5500)),
+      ]);
     } catch {
       this.sdk = null;
       this.initialized = false;
@@ -116,12 +127,16 @@ class CrazyBridge {
   }
 
   loadingStart(): void {
+    if (this.loadingActive || !this.sdk) return;
+    this.loadingActive = true;
     try {
       this.sdk?.game?.loadingStart?.();
     } catch {}
   }
 
   loadingStop(): void {
+    if (!this.loadingActive) return;
+    this.loadingActive = false;
     try {
       this.sdk?.game?.loadingStop?.();
     } catch {}
