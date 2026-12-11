@@ -287,6 +287,8 @@ html, body, #app, #canvas-wrap {
   .bar-row b { width: 38px; }
   .hud-actions { gap: 5px; }
   .hud-actions button { padding: 0 8px; height: 34px; font-size: 10px; }
+  #btn-hud-hangar, #btn-audio, #btn-restart { display: none; }
+  #hud-scale { display: none; }
   #toast-box { top: 156px; padding: 0 10px; }
   .toast { font-size: 11px; padding: 6px 12px; text-align: center; }
   .hud-hint { display: none; }
@@ -408,6 +410,8 @@ html, body, #app, #canvas-wrap {
   .bar-row b { width: 30px; }
   .hud-actions { gap: 4px; }
   .hud-actions button { padding: 0 7px; height: 28px; font-size: 9.5px; }
+  #btn-hud-hangar, #btn-audio, #btn-restart { display: none; }
+  #hud-scale { display: none; }
   #toast-box { top: 48px; }
   #onboard-pill { bottom: 12px; padding: 5px 10px; }
   .intro-card, .sector-box, .card-draft { padding: 12px 14px; }

@@ -1,22 +1,24 @@
 // Clean, rattle-free WebAudio synthesizer for ROCHE LIMIT:
-// uses pure sine/triangle waves with a persistent 2-oscillator ambient pad (zero oscillator spam or noise crackle).
+// uses pure sine & lowpass-filtered triangle waves, persistent 3-voice ambient pad, and safe node cleanup.
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private enabled = true;
   private forcedMute = false;
+  private pageHidden = false;
   private combo = 0;
   private lastHit = 0;
   private lastDustAt = 0;
   private lastAbsorbAt = 0;
   private lastShatterAt = 0;
 
-  // Persistent ambient pad oscillators (no per-tick node allocation)
+  // Persistent 3-voice ambient pad oscillators (no per-tick node allocation)
   private musicTimer: number | null = null;
   private musicMaster: GainNode | null = null;
   private padOscA: OscillatorNode | null = null;
   private padOscB: OscillatorNode | null = null;
+  private padOscC: OscillatorNode | null = null;
   private musicStep = 0;
   private musicLevel = 1;
   private musicDanger = false;
@@ -37,6 +39,16 @@ class AudioEngine {
     return this.forcedMute;
   }
 
+  setPageHidden(hidden: boolean) {
+    this.pageHidden = hidden;
+    if (!this.ctx) return;
+    if (hidden) {
+      if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    } else if (this.isEnabled() && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   setEnabled(on: boolean) {
     this.enabled = on;
     this.syncMusicGain();
@@ -47,7 +59,7 @@ class AudioEngine {
 
   private syncMusicGain() {
     if (this.musicMaster && this.ctx) {
-      const active = this.isEnabled();
+      const active = this.isEnabled() && !this.pageHidden;
       this.musicMaster.gain.setTargetAtTime(active ? 0.045 : 0.0, this.ctx.currentTime, 0.15);
     }
   }
@@ -57,7 +69,7 @@ class AudioEngine {
   }
 
   private ensure(): AudioContext | null {
-    if (!this.isEnabled()) return null;
+    if (!this.isEnabled() || this.pageHidden) return null;
     if (!this.ctx) {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
@@ -88,6 +100,10 @@ class AudioEngine {
     g.gain.linearRampToValueAtTime(0.08, now + 0.02);
     g.gain.linearRampToValueAtTime(0, now + 0.24);
     osc.connect(g).connect(this.out());
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.26);
   }
@@ -106,11 +122,15 @@ class AudioEngine {
     g.gain.linearRampToValueAtTime(0.08, now + 0.04);
     g.gain.linearRampToValueAtTime(0, now + 0.38);
     osc.connect(g).connect(this.out());
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.4);
   }
 
-  /** Clean sine thump impact (no noise burst or sub-bass speaker rattle). */
+  /** Filtered triangle thump impact (richer punch without speaker rattle). */
   shatter(intensity01: number) {
     const ctx = this.ensure();
     if (!ctx) return;
@@ -120,14 +140,23 @@ class AudioEngine {
     const k = Math.max(0.15, Math.min(1, intensity01));
 
     const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420 + k * 240, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 0.18 + k * 0.1);
     const og = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(190 - k * 35, now);
-    osc.frequency.exponentialRampToValueAtTime(105, now + 0.16 + k * 0.1);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(175 - k * 35, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.16 + k * 0.1);
     og.gain.setValueAtTime(0, now);
-    og.gain.linearRampToValueAtTime(0.07 + k * 0.04, now + 0.015);
+    og.gain.linearRampToValueAtTime(0.075 + k * 0.04, now + 0.015);
     og.gain.linearRampToValueAtTime(0, now + 0.18 + k * 0.12);
-    osc.connect(og).connect(this.out());
+    osc.connect(lp).connect(og).connect(this.out());
+    osc.onended = () => {
+      osc.disconnect();
+      lp.disconnect();
+      og.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.32);
   }
@@ -152,6 +181,10 @@ class AudioEngine {
     g.gain.linearRampToValueAtTime(0.06, now + 0.012);
     g.gain.linearRampToValueAtTime(0, now + 0.14);
     osc.connect(g).connect(this.out());
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -173,6 +206,10 @@ class AudioEngine {
     g.gain.linearRampToValueAtTime(0.032, now + 0.01);
     g.gain.linearRampToValueAtTime(0, now + 0.08);
     osc.connect(g).connect(this.out());
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -190,6 +227,10 @@ class AudioEngine {
     g.gain.linearRampToValueAtTime(0.045, now + 0.012);
     g.gain.linearRampToValueAtTime(0, now + 0.13);
     osc.connect(g).connect(this.out());
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -208,59 +249,74 @@ class AudioEngine {
       g.gain.linearRampToValueAtTime(0.065, t0 + 0.018);
       g.gain.linearRampToValueAtTime(0, t0 + 0.24);
       osc.connect(g).connect(this.out());
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
       osc.start(t0);
       osc.stop(t0 + 0.26);
     });
   }
 
-  /** Ultra-smooth persistent 2-oscillator ambient synth pad (zero crackling on mobile). */
+  /** Persistent 3-voice ambient synth pad + gentle harmonic arp (zero node churn). */
   startMusic() {
     const ctx = this.ensure();
     if (!ctx || this.musicTimer !== null) return;
 
     if (!this.musicMaster) {
       const g = ctx.createGain();
-      g.gain.value = this.enabled ? 0.045 : 0.0;
+      g.gain.value = this.isEnabled() && !this.pageHidden ? 0.045 : 0.0;
       g.connect(this.out());
       this.musicMaster = g;
 
       const oscA = ctx.createOscillator();
       const oscB = ctx.createOscillator();
+      const oscC = ctx.createOscillator();
       oscA.type = 'sine';
       oscB.type = 'sine';
+      oscC.type = 'sine';
       oscA.frequency.value = 146.83;
       oscB.frequency.value = 220;
+      oscC.frequency.value = 329.63;
       const gA = ctx.createGain();
       const gB = ctx.createGain();
-      gA.gain.value = 0.55;
-      gB.gain.value = 0.35;
+      const gC = ctx.createGain();
+      gA.gain.value = 0.52;
+      gB.gain.value = 0.32;
+      gC.gain.value = 0.16;
       oscA.connect(gA).connect(this.musicMaster);
       oscB.connect(gB).connect(this.musicMaster);
+      oscC.connect(gC).connect(this.musicMaster);
       oscA.start();
       oscB.start();
+      oscC.start();
       this.padOscA = oscA;
       this.padOscB = oscB;
+      this.padOscC = oscC;
     }
 
     const chords = [
-      [146.83, 220.0],
-      [116.54, 174.61],
-      [130.81, 196.0],
-      [110.0, 164.81],
-    ];
+      [146.83, 220.0, [329.63, 440.0, 523.25]],
+      [116.54, 174.61, [293.66, 349.23, 440.0]],
+      [130.81, 196.0, [329.63, 392.0, 523.25]],
+      [110.0, 164.81, [261.63, 329.63, 392.0]],
+    ] as const;
     const biomeSemitones = [0, 3, -2, 5, -4, 2, -5, 7];
 
     const stepPad = () => {
-      if (this.enabled && this.ctx && this.padOscA && this.padOscB && this.ctx.state !== 'suspended') {
+      if (this.isEnabled() && !this.pageHidden && this.ctx && this.padOscA && this.padOscB && this.padOscC && this.ctx.state !== 'suspended') {
         const now = this.ctx.currentTime;
-        const c = chords[this.musicStep % chords.length];
+        const bar = Math.floor(this.musicStep / 3) % chords.length;
+        const arpIdx = this.musicStep % 3;
+        const c = chords[bar];
         const semi = biomeSemitones[(this.musicLevel - 1) % biomeSemitones.length];
         const pitchMult = Math.pow(2, semi / 12) * (this.musicOverdrive ? 1.122 : 1.0);
-        this.padOscA.frequency.setTargetAtTime(c[0] * pitchMult, now, 0.35);
-        this.padOscB.frequency.setTargetAtTime(c[1] * pitchMult * (this.musicDanger ? 1.06 : 1.0), now, 0.35);
+        this.padOscA.frequency.setTargetAtTime(c[0] * pitchMult, now, 0.3);
+        this.padOscB.frequency.setTargetAtTime(c[1] * pitchMult * (this.musicDanger ? 1.06 : 1.0), now, 0.3);
+        this.padOscC.frequency.setTargetAtTime(c[2][arpIdx] * pitchMult, now, 0.14);
         this.musicStep++;
       }
-      this.musicTimer = window.setTimeout(stepPad, this.musicDanger ? 1100 : 1800);
+      this.musicTimer = window.setTimeout(stepPad, this.musicDanger ? 520 : 750);
     };
 
     stepPad();

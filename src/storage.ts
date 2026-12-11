@@ -29,7 +29,7 @@ export interface MetaUpgradeDef {
 
 export const META_UPGRADES: MetaUpgradeDef[] = [
   { id: 'hull', name: 'TITAN HULL', desc: '+15 Max Hull HP per rank', maxRank: 5, baseCost: 15, costStep: 15 },
-  { id: 'mass', name: 'DENSE CORE', desc: '+4 Starting Mass per rank', maxRank: 5, baseCost: 20, costStep: 20 },
+  { id: 'mass', name: 'DENSE CORE', desc: '+2.5 Starting Mass per rank', maxRank: 5, baseCost: 20, costStep: 20 },
   { id: 'boost', name: 'FUSION TANK', desc: '+12% Boost Recharge per rank', maxRank: 5, baseCost: 18, costStep: 18 },
   { id: 'magnet', name: 'VOID SIPHON', desc: '+12px Pull Radius per rank', maxRank: 5, baseCost: 22, costStep: 22 },
   { id: 'orbiter', name: 'ORBITAL MOONS', desc: '+1 orbiting moon striker', maxRank: 4, baseCost: 30, costStep: 30 },
