@@ -11,7 +11,7 @@ export const CARDS: MutationCard[] = [
   {
     id: 'thruster',
     name: 'ION THRUSTER',
-    desc: '+14% cruise & boost speed, +22% faster boost recharge',
+    desc: '+10% cruise & boost speed, +35% faster boost recharge',
     color: '#22d3ee',
     icon: '>>',
     maxRank: 5,

@@ -124,6 +124,7 @@ export class RocheGame {
   private betweenLevels = false;
   private moonVfxCooldown = 0;
   private planetContactCooldown = new Map<number, number>();
+  private lastToastAt = new Map<string, number>();
 
   private xp = 0;
   private xpNeed = 38;
@@ -215,6 +216,9 @@ export class RocheGame {
       wrap.appendChild(this.app.canvas);
 
       await this.loadTextures();
+      if (document.fonts?.ready) {
+        await Promise.race([document.fonts.ready, new Promise<void>((r) => setTimeout(r, 600))]);
+      }
 
       this.nebula = new TilingSprite({
         texture: this.textures.nebula,
@@ -397,6 +401,13 @@ export class RocheGame {
     });
     document.getElementById('btn-restart')!.addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement)?.blur?.();
+      if (this.sector > 1 || this.score > 150) {
+        this.openConfirmModal('RESTART FROM LV 1?', 'Your current run progress will be reset.', () => {
+          if (!this.inIntro && !this.dead) crazy.gameplayStop();
+          this.startNewRun(false);
+        });
+        return;
+      }
       if (!this.inIntro && !this.dead) crazy.gameplayStop();
       this.startNewRun(false);
     });
@@ -646,7 +657,8 @@ export class RocheGame {
     const card = document.createElement('div');
     card.className = 'intro-card';
     const hasSavedRun = !!this.saveStats.activeRun;
-    const resumeLv = this.saveStats.activeRun?.level || (this.saveStats.maxSector > 1 ? this.saveStats.maxSector : 0);
+    const rawLv = Number(this.saveStats.activeRun?.level || (this.saveStats.maxSector > 1 ? this.saveStats.maxSector : 0));
+    const resumeLv = Number.isFinite(rawLv) && rawLv > 1 ? Math.min(MAX_GALAXY_LEVEL, Math.floor(rawLv)) : 0;
     const contBtn =
       hasSavedRun || resumeLv > 1
         ? `<button class="btn-restart" id="btn-continue-max" style="padding:14px 24px;">CONTINUE LV ${resumeLv}</button>`
@@ -697,7 +709,15 @@ export class RocheGame {
       await crazy.promptSignIn();
       this.showIntroOverlay();
     });
-    card.querySelector('#btn-start-game')!.addEventListener('click', () => this.beginFromIntro(1, false));
+    card.querySelector('#btn-start-game')!.addEventListener('click', () => {
+      if (this.saveStats.activeRun) {
+        this.openConfirmModal('START NEW RUN AT LV 1?', `Overwrite saved checkpoint (LV ${resumeLv})?`, () => {
+          this.beginFromIntro(1, false);
+        });
+        return;
+      }
+      this.beginFromIntro(1, false);
+    });
     card.querySelector('#btn-continue-max')?.addEventListener('click', () => this.beginFromIntro(resumeLv, true));
     card.querySelector('#btn-open-hangar')!.addEventListener('click', () => this.showHangarOverlay());
     this.modalBox.innerHTML = '';
@@ -1581,10 +1601,8 @@ export class RocheGame {
     const warnStart = 3.4;
     if (this.bossPulseTimer >= warnStart && this.bossPulseTimer < cycle) {
       const t01 = (this.bossPulseTimer - warnStart) / (cycle - warnStart);
-      const bPos = boss.body.translation();
       boss.crackRing.circle(0, 0, boss.radius + 25 + t01 * 155);
       boss.crackRing.stroke({ width: 3, color: 0xf43f5e, alpha: 0.75 * (1 - t01 * 0.3) });
-      void bPos;
     }
     if (this.bossPulseTimer >= cycle) {
       this.bossPulseTimer = 0;
@@ -2532,7 +2550,15 @@ export class RocheGame {
       this.saveProgress(false);
       this.startNewRun(true);
     });
-    wrap.querySelector('#btn-pause-restart')!.addEventListener('click', () => this.startNewRun(false));
+    wrap.querySelector('#btn-pause-restart')!.addEventListener('click', () => {
+      if (this.sector > 1 || this.score > 150) {
+        this.openConfirmModal('RESTART FROM LV 1?', 'Current level & checkpoint will be reset.', () => {
+          this.startNewRun(false);
+        });
+        return;
+      }
+      this.startNewRun(false);
+    });
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
     this.modalBox.appendChild(wrap);
@@ -2889,7 +2915,48 @@ export class RocheGame {
     }
   }
 
+  private openConfirmModal(title: string, msg: string, onConfirm: () => void): void {
+    const prevPaused = this.paused;
+    const prevHtml = this.modalBox.innerHTML;
+    const prevDisp = this.modalBox.style.display;
+    this.paused = true;
+    this.clearActiveInputs();
+    const wrap = document.createElement('div');
+    wrap.className = 'card-draft';
+    wrap.innerHTML = `
+      <div class="draft-kicker">CONFIRM ACTION</div>
+      <h2 style="margin:0 0 8px;">${title}</h2>
+      <p style="margin:0 0 18px;color:#94a3b8;font-size:13px;">${msg}</p>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+        <button class="btn-launch" id="btn-confirm-yes">CONFIRM</button>
+        <button class="btn-restart" id="btn-confirm-no">CANCEL</button>
+      </div>
+    `;
+    wrap.querySelector('#btn-confirm-yes')!.addEventListener('click', () => onConfirm());
+    wrap.querySelector('#btn-confirm-no')!.addEventListener('click', () => {
+      this.paused = prevPaused;
+      this.modalBox.innerHTML = prevHtml;
+      this.modalBox.style.display = prevDisp;
+      if (this.inIntro) this.showIntroOverlay();
+      else if (this.userPaused) {
+        this.userPaused = false;
+        this.paused = false;
+        this.toggleUserPause();
+      }
+    });
+    this.modalBox.innerHTML = '';
+    this.modalBox.style.display = 'flex';
+    this.modalBox.appendChild(wrap);
+  }
+
   private toast(msg: string, color = '#e2e8f0'): void {
+    const now = performance.now();
+    const prev = this.lastToastAt.get(msg) || 0;
+    if (now - prev < 1200) return;
+    this.lastToastAt.set(msg, now);
+    while (this.toastBox.children.length >= 3) {
+      this.toastBox.firstElementChild?.remove();
+    }
     const el = document.createElement('div');
     el.className = 'toast';
     el.textContent = msg;
