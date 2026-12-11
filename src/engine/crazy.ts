@@ -46,10 +46,10 @@ class CrazyBridge {
     const cg = (window as unknown as { CrazyGames?: { SDK?: CrazySdkV3 } }).CrazyGames?.SDK;
     if (!cg) return;
     this.sdk = cg;
-    this.loadingStart();
 
     const finishSetup = async () => {
       this.initialized = true;
+      this.loadingStart();
       try {
         if (cg.game?.settings && typeof cg.game.settings.muteAudio === 'boolean') {
           onMuteChange?.(cg.game.settings.muteAudio);
@@ -127,7 +127,7 @@ class CrazyBridge {
   }
 
   loadingStart(): void {
-    if (this.loadingActive || !this.sdk) return;
+    if (this.loadingActive || !this.initialized || !this.sdk) return;
     this.loadingActive = true;
     try {
       this.sdk?.game?.loadingStart?.();
