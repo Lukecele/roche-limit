@@ -3013,7 +3013,7 @@ export class RocheGame {
       this.hudHint.textContent =
         this.playerMass >= nextPlanet.spec.massReq
           ? `TARGET READY: RAM ${nextPlanet.spec.name}! (HOLD CLICK/SPACE TO BOOST • P TO PAUSE)`
-          : `HOLD CLICK/SPACE: BOOST • P/ESC: PAUSE • NEXT PLANET: ${nextPlanet.spec.massReq} MASS`;
+          : `HOLD CLICK/SPACE: BOOST • P: PAUSE • NEXT PLANET: ${nextPlanet.spec.massReq} MASS`;
     }
   }
 
