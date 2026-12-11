@@ -1,0 +1,42 @@
+{
+  "name": "ROCHE LIMIT — Galactic Asteroid Arena",
+  "short_name": "ROCHE LIMIT",
+  "description": "Absorb smaller asteroids, harness Roche Limit gravity slingshots, evolve mutations, and shatter 100 galactic planets.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#050814",
+  "theme_color": "#050814",
+  "categories": ["games", "arcade", "action"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./og-preview.jpg",
+      "sizes": "1200x630",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "ROCHE LIMIT Galactic Asteroid Arena"
+    }
+  ]
+}

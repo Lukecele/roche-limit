@@ -403,6 +403,15 @@ html, body, #app, #canvas-wrap {
   .btn-touch-boost { width: 52px; height: 52px; font-size: 9px; }
 }
 
+@media (max-width: 400px) {
+  .hud-pill { gap: 5px; padding: 5px 8px; font-size: 10px; }
+  .hud-center { min-width: 118px; padding: 4px 8px; }
+  .intro-card, .sector-box { padding: 10px 10px 9px; border-radius: 14px; }
+  .intro-actions { gap: 7px; }
+  .btn-launch, .btn-restart, .btn-hangar { padding: 10px 13px; font-size: 12.5px; }
+  .crystal-pill { font-size: 11px; padding: 4px 10px; }
+}
+
 @media (hover: none), (pointer: coarse), (max-width: 960px) {
   .hud-pill, .hud-center, .hud-actions button, #onboard-pill {
     backdrop-filter: none;
