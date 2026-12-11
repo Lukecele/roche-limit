@@ -110,7 +110,7 @@ export function loadSave(): SaveStats {
     },
     onboardingDone: !!(local?.onboardingDone || cloud?.onboardingDone),
     selectedSkin: (preferCloud ? cloud?.selectedSkin || local?.selectedSkin : local?.selectedSkin || cloud?.selectedSkin) || 'ice',
-    activeRun: preferCloud ? (cloud?.activeRun ?? local?.activeRun ?? null) : (local?.activeRun ?? cloud?.activeRun ?? null),
+    activeRun: preferCloud ? (cloud?.activeRun ?? null) : (local?.activeRun ?? null),
     updatedAt: Math.max(localTs, cloudTs),
   };
   return merged;

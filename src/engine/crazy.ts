@@ -35,6 +35,7 @@ class CrazyBridge {
   private accountAvailable = false;
   private gameplayActive = false;
   private loadingActive = false;
+  private bootStopped = false;
 
   async init(onMuteChange?: (muted: boolean) => void): Promise<void> {
     // Also honor ?muteAudio=true query param for local CrazyGames QA testing
@@ -49,7 +50,7 @@ class CrazyBridge {
 
     const finishSetup = async () => {
       this.initialized = true;
-      this.loadingStart();
+      if (!this.bootStopped) this.loadingStart();
       try {
         if (cg.game?.settings && typeof cg.game.settings.muteAudio === 'boolean') {
           onMuteChange?.(cg.game.settings.muteAudio);
@@ -78,7 +79,7 @@ class CrazyBridge {
     try {
       const initPromise = cg.init().then(async () => {
         await finishSetup();
-      });
+      }).catch(() => {});
       await Promise.race([
         initPromise,
         new Promise<void>((resolve) => setTimeout(resolve, 5500)),
@@ -135,6 +136,7 @@ class CrazyBridge {
   }
 
   loadingStop(): void {
+    this.bootStopped = true;
     if (!this.loadingActive) return;
     this.loadingActive = false;
     try {

@@ -479,7 +479,7 @@ export class RocheGame {
         audio.startMusic();
       }
       if (this.inIntro && (e.code === 'Enter' || e.code === 'Space')) {
-        if (document.activeElement?.tagName === 'BUTTON') return;
+        if (!document.getElementById('btn-start-game') || document.activeElement?.tagName === 'BUTTON') return;
         e.preventDefault();
         this.beginFromIntro();
         return;
@@ -1124,7 +1124,6 @@ export class RocheGame {
     const body = this.world.createRigidBody(bd);
     const cd = RAPIER.ColliderDesc.ball(13)
       .setSensor(true)
-      .setActiveCollisionTypes(RAPIER.ActiveCollisionTypes.ALL)
       .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
     const collider = this.world.createCollider(cd, body);
 
@@ -1988,14 +1987,15 @@ export class RocheGame {
         if (target.hp <= 0) this.absorbEntity(target);
       }
     };
+    const isMineTarget = (e: EntityBase) => e.kind === 'planet' || e.kind === 'asteroid' || e.kind === 'hunter';
     for (const [id1, id2] of minePairs) {
       if (this.paused || this.dead) break;
       const e1 = this.entities.get(id1);
       const e2 = this.entities.get(id2);
       if (!e1 || !e2) continue;
-      if (e1.kind === 'mine' && e2.kind !== 'shard' && e2.kind !== 'mine') {
+      if (e1.kind === 'mine' && isMineTarget(e2)) {
         handleMineHit(e1, e2);
-      } else if (e2.kind === 'mine' && e1.kind !== 'shard' && e1.kind !== 'mine') {
+      } else if (e2.kind === 'mine' && isMineTarget(e1)) {
         handleMineHit(e2, e1);
       }
     }
@@ -2322,6 +2322,7 @@ export class RocheGame {
 
     this.paused = true;
     this.clearActiveInputs();
+    if (!this.inIntro && !this.dead) crazy.gameplayStop();
     this.modalLockUntil = performance.now() + 420;
     crazy.gameplayStop();
     audio.fanfare();
@@ -2921,6 +2922,7 @@ export class RocheGame {
     const prevDisp = this.modalBox.style.display;
     this.paused = true;
     this.clearActiveInputs();
+    if (!this.inIntro && !this.dead) crazy.gameplayStop();
     const wrap = document.createElement('div');
     wrap.className = 'card-draft';
     wrap.innerHTML = `
@@ -2942,6 +2944,8 @@ export class RocheGame {
         this.userPaused = false;
         this.paused = false;
         this.toggleUserPause();
+      } else if (!prevPaused && !this.dead) {
+        crazy.gameplayStart();
       }
     });
     this.modalBox.innerHTML = '';
