@@ -635,7 +635,7 @@ export class RocheGame {
       <h2 style="margin:0 0 8px;font-size:24px;">STAR HANGAR</h2>
       <div class="crystal-pill">💎 ${this.saveStats.crystals.toLocaleString()} VOID CRYSTALS</div>
       <div class="hangar-grid">${itemsHtml}</div>
-      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+      <div class="hangar-footer">
         <button class="btn-launch" id="btn-hangar-back">${backLabel}</button>
       </div>
     `;
