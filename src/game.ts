@@ -739,7 +739,7 @@ export class RocheGame {
   }
 
   private showHangarOverlay(returnMode: 'intro' | 'pause' | 'sector' | 'game' = 'intro', nextCfgForSector?: LevelConfig): void {
-    this.flushPendingRewards(true);
+    this.flushPendingRewards(true, true);
     this.saveStats = loadSave();
     const card = document.createElement('div');
     card.className = 'intro-card';
@@ -793,8 +793,11 @@ export class RocheGame {
       btn.disabled = true;
       const prevPaused = this.paused;
       let done = false;
+      let started = false;
+      let safetyTimer = 0;
       const cleanup = () => {
         window.clearTimeout(watchdog);
+        window.clearTimeout(safetyTimer);
         this.adInFlight = false;
         audio.setAdMuted(false);
         this.paused = prevPaused;
@@ -806,11 +809,17 @@ export class RocheGame {
         btn.disabled = false;
         this.toast('AD UNAVAILABLE', '#94a3b8');
       };
-      const watchdog = window.setTimeout(onFail, 15000);
+      const watchdog = window.setTimeout(() => {
+        if (!started) onFail();
+      }, 15000);
       crazy.requestAd('rewarded', {
         adStarted: () => {
+          if (done) return;
+          started = true;
+          window.clearTimeout(watchdog);
           this.paused = true;
           audio.setAdMuted(true);
+          safetyTimer = window.setTimeout(onFail, 90000);
         },
         adFinished: () => {
           if (done) return;
@@ -2558,10 +2567,19 @@ export class RocheGame {
     this.toast(`LV ${cfg.level}/${MAX_GALAXY_LEVEL} • ${cfg.biome.name} • ${bonusMsg}`, color);
   }
 
-  private flushPendingRewards(writeIfOnlyCrystals = true): void {
+  private flushPendingRewards(writeIfOnlyCrystals = true, flushPlanets = false): void {
     if (this.pendingCrystals > 0 && writeIfOnlyCrystals) {
       this.saveStats = addCrystals(this.pendingCrystals);
       this.pendingCrystals = 0;
+    }
+    if (flushPlanets && this.pendingPlanets > 0) {
+      this.saveStats = recordRunProgress(
+        this.score,
+        this.playerMass,
+        this.sector,
+        this.consumePendingPlanets(),
+        this.inIntro || this.dead || this.betweenLevels ? undefined : this.buildCheckpointPayload(),
+      );
     }
   }
 
@@ -2597,7 +2615,7 @@ export class RocheGame {
       return;
     }
     this.clearActiveInputs();
-    this.flushPendingRewards(true);
+    this.flushPendingRewards(true, true);
     this.userPaused = true;
     this.paused = true;
     crazy.gameplayStop();
@@ -3021,19 +3039,28 @@ export class RocheGame {
     if (this.adInFlight) return;
     this.adInFlight = true;
     let done = false;
+    let started = false;
+    let safetyTimer = 0;
     const finish = () => {
       if (done) return;
       done = true;
       window.clearTimeout(timer);
+      window.clearTimeout(safetyTimer);
       this.adInFlight = false;
       audio.setAdMuted(false);
       after();
     };
-    const timer = window.setTimeout(finish, 15000);
+    const timer = window.setTimeout(() => {
+      if (!started) finish();
+    }, 15000);
     crazy.requestAd('midgame', {
       adStarted: () => {
+        if (done) return;
+        started = true;
+        window.clearTimeout(timer);
         this.paused = true;
         audio.setAdMuted(true);
+        safetyTimer = window.setTimeout(finish, 90000);
       },
       adFinished: finish,
       adError: finish,
