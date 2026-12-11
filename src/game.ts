@@ -251,7 +251,7 @@ export class RocheGame {
             <span id="hud-scale">R 17</span>
             <span id="hud-planets">PLANETS 0/2</span>
             <span class="vel" id="hud-score">SCORE 0</span>
-            <span class="vel" id="hud-crystals" style="color:#fde047;">💎 0</span>
+            <span class="vel" id="hud-crystals" style="color:#fde047;pointer-events:auto;cursor:pointer;" title="Open Star Hangar">💎 0</span>
           </div>
           <div class="hud-center">
             <div class="bar-row">
@@ -322,6 +322,13 @@ export class RocheGame {
     this.hudPlanets = document.getElementById('hud-planets')!;
     this.hudScore = document.getElementById('hud-score')!;
     this.hudCrystals = document.getElementById('hud-crystals')!;
+    this.hudCrystals.addEventListener('click', () => {
+      if (this.inIntro || this.dead || this.paused) return;
+      this.userPaused = true;
+      this.paused = true;
+      crazy.gameplayStop();
+      this.showHangarOverlay(true);
+    });
     this.hudHpFill = document.getElementById('hud-hp-fill')!;
     this.hudHpVal = document.getElementById('hud-hp-val')!;
     this.hudBoostFill = document.getElementById('hud-boost-fill')!;
@@ -610,7 +617,7 @@ export class RocheGame {
     this.modalBox.appendChild(card);
   }
 
-  private showHangarOverlay(): void {
+  private showHangarOverlay(returnToPause = false): void {
     this.saveStats = loadSave();
     const card = document.createElement('div');
     card.className = 'intro-card';
@@ -635,7 +642,7 @@ export class RocheGame {
       <div class="crystal-pill">💎 ${this.saveStats.crystals.toLocaleString()} VOID CRYSTALS</div>
       <div class="hangar-grid">${itemsHtml}</div>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
-        <button class="btn-launch" id="btn-hangar-back">BACK TO LAUNCH</button>
+        <button class="btn-launch" id="btn-hangar-back">${returnToPause ? 'BACK TO PAUSE' : 'BACK TO LAUNCH'}</button>
       </div>
     `;
     card.querySelectorAll<HTMLButtonElement>('.hangar-buy').forEach((btn) => {
@@ -645,15 +652,33 @@ export class RocheGame {
         this.saveStats = res.save;
         if (res.ok) {
           audio.fanfare();
-          this.playerMaxHp = 100 + (this.saveStats.metaRanks.hull || 0) * 15;
-          this.playerHp = this.playerMaxHp;
-          this.playerMass = this.levelCfg.startMass + (this.saveStats.metaRanks.mass || 0) * 4;
+          if (returnToPause) {
+            if (id === 'hull') {
+              this.playerMaxHp += 15;
+              this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 15);
+            } else if (id === 'mass') {
+              this.playerMass += 4;
+            }
+          } else {
+            this.playerMaxHp = 100 + (this.saveStats.metaRanks.hull || 0) * 15;
+            this.playerHp = this.playerMaxHp;
+            this.playerMass = this.levelCfg.startMass + (this.saveStats.metaRanks.mass || 0) * 4;
+          }
           this.resizePlayerCollider();
-          this.showHangarOverlay();
+          this.syncHud();
+          this.showHangarOverlay(returnToPause);
         }
       });
     });
-    card.querySelector('#btn-hangar-back')!.addEventListener('click', () => this.showIntroOverlay());
+    card.querySelector('#btn-hangar-back')!.addEventListener('click', () => {
+      if (returnToPause) {
+        this.userPaused = false;
+        this.paused = false;
+        this.toggleUserPause();
+      } else {
+        this.showIntroOverlay();
+      }
+    });
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'flex';
     this.modalBox.appendChild(card);
@@ -2195,12 +2220,14 @@ export class RocheGame {
       <div class="intro-rules" style="margin-bottom:12px;">${skillsHtml}</div>
       <div class="pause-actions">
         <button class="btn-launch" id="btn-resume">RESUME (P)</button>
+        <button class="btn-hangar" id="btn-pause-hangar" style="padding:8px 12px;font-size:11px;">⚙ HANGAR (💎 ${this.saveStats.crystals})</button>
         <button class="btn-restart" id="btn-save-now">SAVE</button>
         <button class="btn-restart" id="btn-save-exit">SAVE &amp; EXIT</button>
         <button class="btn-restart" id="btn-pause-restart">RESTART RUN</button>
       </div>
     `;
     wrap.querySelector('#btn-resume')!.addEventListener('click', () => this.toggleUserPause());
+    wrap.querySelector('#btn-pause-hangar')!.addEventListener('click', () => this.showHangarOverlay(true));
     const saveBtn = wrap.querySelector<HTMLButtonElement>('#btn-save-now')!;
     saveBtn.addEventListener('click', () => {
       this.saveProgress(true);
