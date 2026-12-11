@@ -178,6 +178,7 @@ export function recordRunProgress(
     metaRanks: cur.metaRanks,
     onboardingDone: cur.onboardingDone,
     selectedSkin: cur.selectedSkin,
+    difficulty: cur.difficulty || 'easy',
     activeRun: activeRun !== undefined ? activeRun : cur.activeRun,
   };
   writeSave(updated);

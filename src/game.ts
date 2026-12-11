@@ -1040,6 +1040,9 @@ export class RocheGame {
       return;
     }
     this.saveStats = clearActiveCheckpoint();
+    this.difficulty = this.saveStats.difficulty || 'easy';
+    this.refillHunters(this.levelCfg.hunterCount + this.diffCfg.hunterCountBonus);
+    this.syncSkillBar();
     this.invulnTimer = 2.0;
     this.modalBox.innerHTML = '';
     this.modalBox.style.display = 'none';
