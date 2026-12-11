@@ -181,6 +181,26 @@ html, body, #app, #canvas-wrap {
   background: #38bdf8; color: #04101f; border: none; border-radius: 999px;
   font-size: 10px; font-weight: 900; padding: 3px 9px; cursor: pointer;
 }
+.diff-row {
+  display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 10px 0 6px;
+}
+.diff-pill {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px;
+  border-radius: 11px; background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(148, 163, 184, 0.28); color: #cbd5e1;
+  font-size: 11.5px; font-weight: 800; cursor: pointer; transition: transform 0.12s, border-color 0.15s, background 0.15s;
+}
+.diff-pill span {
+  font-size: 10px; font-weight: 900; padding: 2px 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); color: var(--d, #38bdf8);
+}
+.diff-pill:hover { transform: translateY(-1px); border-color: var(--d, #38bdf8); }
+.diff-pill.active {
+  border-color: var(--d, #38bdf8);
+  background: color-mix(in srgb, var(--d, #38bdf8) 18%, rgba(8, 13, 28, 0.92));
+  color: #ffffff;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--d, #38bdf8) 32%, transparent);
+}
 
 .hud-bottom {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 14px;
@@ -280,6 +300,8 @@ html, body, #app, #canvas-wrap {
   .hud-hint { display: none; }
   .skin-row { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; gap: 5px; margin-bottom: 8px; padding-bottom: 2px; }
   .skin-pill { flex-shrink: 0; font-size: 9.5px; padding: 3px 8px; }
+  .diff-row { gap: 5px; margin: 6px 0 4px; }
+  .diff-pill { padding: 5px 9px; font-size: 10px; gap: 5px; }
   .draft-grid, .intro-controls { grid-template-columns: 1fr; gap: 5px; }
   .intro-controls { padding: 8px 10px; margin-bottom: 10px; }
   .ctrl-item b { font-size: 10px; }

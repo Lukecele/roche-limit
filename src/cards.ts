@@ -274,3 +274,75 @@ export function buildLevelConfig(level: number): LevelConfig {
     planets,
   };
 }
+
+export interface DifficultyConfig {
+  id: 'easy' | 'hard' | 'brutal';
+  label: string;
+  badge: string;
+  desc: string;
+  color: string;
+  hunterSpeedScale: number;
+  hunterCountBonus: number;
+  lasers: boolean;
+  laserInterval: number;
+  timedMutations: boolean;
+  mutationDuration: number;
+  noMutations: boolean;
+  allPlanetPulses: boolean;
+  crystalMult: number;
+  scoreMult: number;
+}
+
+export const DIFFICULTIES: Record<'easy' | 'hard' | 'brutal', DifficultyConfig> = {
+  easy: {
+    id: 'easy',
+    label: 'CLASSIC',
+    badge: '1x 💎',
+    desc: 'Original balanced progression & permanent run mutations',
+    color: '#38bdf8',
+    hunterSpeedScale: 1,
+    hunterCountBonus: 0,
+    lasers: false,
+    laserInterval: 999,
+    timedMutations: false,
+    mutationDuration: 0,
+    noMutations: false,
+    allPlanetPulses: false,
+    crystalMult: 1,
+    scoreMult: 1,
+  },
+  hard: {
+    id: 'hard',
+    label: 'OVERCLOCK',
+    badge: '1.5x 💎',
+    desc: 'Faster hunters, telegraphed lasers & 45s timed mutations',
+    color: '#f59e0b',
+    hunterSpeedScale: 1.24,
+    hunterCountBonus: 2,
+    lasers: true,
+    laserInterval: 3.1,
+    timedMutations: true,
+    mutationDuration: 45,
+    noMutations: false,
+    allPlanetPulses: false,
+    crystalMult: 1.5,
+    scoreMult: 1.5,
+  },
+  brutal: {
+    id: 'brutal',
+    label: 'BRUTAL',
+    badge: '2x 💎',
+    desc: 'No in-game cards (Hangar only!), lasers & planet shockwaves',
+    color: '#f43f5e',
+    hunterSpeedScale: 1.38,
+    hunterCountBonus: 3,
+    lasers: true,
+    laserInterval: 2.1,
+    timedMutations: false,
+    mutationDuration: 0,
+    noMutations: true,
+    allPlanetPulses: true,
+    crystalMult: 2,
+    scoreMult: 2,
+  },
+};

@@ -15,18 +15,31 @@ import gsap from 'gsap';
 import { createGravityWellMesh, createShockwaveFilter } from './engine/shaders';
 import { ParticlePool } from './engine/particles';
 import { audio } from './engine/audio';
-import { ARENA_RADIUS, buildLevelConfig, CARDS, CoreSkin, LevelConfig, MAX_GALAXY_LEVEL, PlanetSpec, SKINS } from './cards';
+import {
+  ARENA_RADIUS,
+  buildLevelConfig,
+  CARDS,
+  CoreSkin,
+  DIFFICULTIES,
+  DifficultyConfig,
+  LevelConfig,
+  MAX_GALAXY_LEVEL,
+  PlanetSpec,
+  SKINS,
+} from './cards';
 import { crazy } from './engine/crazy';
 import {
   addCrystals,
   buyMetaUpgrade,
   clearActiveCheckpoint,
+  DifficultyMode,
   incrementRuns,
   loadSave,
   markOnboardingDone,
   META_UPGRADES,
   recordRunProgress,
   SaveStats,
+  setDifficulty,
   setSelectedSkin,
 } from './storage';
 
@@ -154,6 +167,12 @@ export class RocheGame {
   private saveStats: SaveStats = loadSave();
 
   private mutRanks: Record<string, number> = {};
+  private mutTimers: Record<string, number> = {};
+  private difficulty: DifficultyMode = 'easy';
+  private skillBarAccum = 0;
+  private laserGfx = new Graphics();
+  private lasers: Array<{ x1: number; y1: number; x2: number; y2: number; timer: number; maxCharge: number; fired: boolean; dmg: number }> = [];
+  private laserSpawnTimer = 0;
   private trailPoints: { x: number; y: number }[] = [];
   private floatTexts: FloatTextItem[] = [];
 
@@ -269,7 +288,7 @@ export class RocheGame {
         this.vfxLayer,
         this.uiWorldLayer,
       );
-      this.vfxLayer.addChild(this.particles.container);
+      this.vfxLayer.addChild(this.particles.container, this.laserGfx);
       this.radarLayer.addChild(this.radarGfx);
 
       this.app.stage.addChild(this.bgLayer, this.worldLayer, this.radarLayer);
@@ -592,7 +611,13 @@ export class RocheGame {
     this.moonlets = [];
     this.trailPoints = [];
     this.floatTexts = [];
+    this.difficulty = this.saveStats.difficulty || 'easy';
     this.mutRanks = {};
+    this.mutTimers = {};
+    this.skillBarAccum = 0;
+    this.lasers = [];
+    this.laserSpawnTimer = 0;
+    this.laserGfx.clear();
     this.planetContactCooldown.clear();
     this.minePlanetCooldown.clear();
     this.hitstopTimer = 0;
@@ -630,6 +655,9 @@ export class RocheGame {
     this.invulnTimer = 1.5;
     this.mineTimer = 0;
     this.spawnTimer = 0;
+    this.lasers = [];
+    this.laserSpawnTimer = 0;
+    this.laserGfx.clear();
     this.bossPulseTimer = 0;
     this.onboardMoved = 0;
     this.onboardBoosted = 0;
@@ -650,7 +678,7 @@ export class RocheGame {
     this.spawnPlayer();
     this.spawnInitialPlanets();
     this.refillFood(this.levelCfg.foodCount);
-    this.refillHunters(this.levelCfg.hunterCount);
+    this.refillHunters(this.levelCfg.hunterCount + this.diffCfg.hunterCountBonus);
     this.refillDust(42);
     this.syncSkillBar();
     this.syncHud();
@@ -663,6 +691,16 @@ export class RocheGame {
     }
   }
 
+  private get diffCfg(): DifficultyConfig {
+    return DIFFICULTIES[this.difficulty];
+  }
+
+  private addScaledCrystals(base: number): number {
+    const gained = Math.max(1, Math.round(base * this.diffCfg.crystalMult));
+    this.pendingCrystals += gained;
+    return gained;
+  }
+
   private buildCheckpointPayload() {
     return {
       level: this.sector,
@@ -671,6 +709,7 @@ export class RocheGame {
       xp: this.xp,
       xpNeed: this.xpNeed,
       mutRanks: { ...this.mutRanks },
+      difficulty: this.difficulty,
     };
   }
 
@@ -711,6 +750,16 @@ export class RocheGame {
       return `<button class="${cls}" data-skin="${s.id}" style="--s:${s.hex}" title="${unlocked ? s.name : 'Unlock: ' + s.unlockText}"><i></i>${unlocked ? s.name : s.unlockText}</button>`;
     }).join('');
 
+    const curDiff: DifficultyMode = this.saveStats.difficulty || 'easy';
+    const diffHtml = (['easy', 'hard', 'brutal'] as DifficultyMode[])
+      .map((id) => {
+        const d = DIFFICULTIES[id];
+        return `<button type="button" class="diff-pill${curDiff === id ? ' active' : ''}" data-diff="${id}" style="--d:${d.color}" title="${d.desc}">
+          <b>${d.label}</b><span>${d.badge}</span>
+        </button>`;
+      })
+      .join('');
+
     card.innerHTML = `
       <div class="intro-badge">GALACTIC CAMPAIGN • ${MAX_GALAXY_LEVEL} LEVELS</div>
       <h1 class="intro-title">ROCHE LIMIT</h1>
@@ -721,6 +770,7 @@ export class RocheGame {
       ${accountHtml}
       ${recHtml}
       <div class="skin-row">${skinsHtml}</div>
+      <div class="diff-row">${diffHtml}</div>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:8px;">
         <button class="btn-launch" id="btn-start-game">PLAY LEVEL 1</button>
         ${contBtn}
@@ -736,6 +786,15 @@ export class RocheGame {
       if (av && cgUser.profilePictureUrl) av.src = cgUser.profilePictureUrl;
       if (un) un.textContent = cgUser.username;
     }
+    card.querySelectorAll<HTMLButtonElement>('.diff-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.diff as DifficultyMode;
+        this.saveStats = setDifficulty(mode);
+        this.difficulty = mode;
+        card.querySelectorAll('.diff-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
     card.querySelectorAll<HTMLButtonElement>('.skin-pill:not(.locked)').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sid = btn.dataset.skin!;
@@ -948,20 +1007,33 @@ export class RocheGame {
     if (startLevel > 1 || (useSavedRun && !!this.saveStats.activeRun)) {
       const savedRun = this.saveStats.activeRun;
       if (savedRun && savedRun.level === startLevel) {
-        this.mutRanks = { ...savedRun.mutRanks };
+        this.difficulty = savedRun.difficulty || this.saveStats.difficulty || 'easy';
+        this.mutRanks = this.diffCfg.noMutations ? {} : { ...savedRun.mutRanks };
+        this.mutTimers = {};
+        if (this.diffCfg.timedMutations) {
+          for (const k of Object.keys(this.mutRanks)) {
+            if (this.mutRanks[k] > 0) this.mutTimers[k] = this.diffCfg.mutationDuration;
+          }
+        }
         this.level = savedRun.playerLevel;
         this.xp = savedRun.xp;
         this.xpNeed = savedRun.xpNeed;
         this.score = savedRun.score;
         this.playerMaxHp = 100 + (this.saveStats.metaRanks.hull || 0) * 15 + (this.mutRanks.armor || 0) * 35;
       } else {
-        const bonusPicks = Math.min(18, startLevel - 1);
-        for (let i = 0; i < bonusPicks; i++) {
-          const c = CARDS[i % CARDS.length];
-          this.mutRanks[c.id] = (this.mutRanks[c.id] || 0) + 1;
-          if (c.id === 'armor') this.playerMaxHp += 35;
+        this.difficulty = this.saveStats.difficulty || 'easy';
+        this.mutRanks = {};
+        this.mutTimers = {};
+        if (!this.diffCfg.noMutations) {
+          const bonusPicks = Math.min(18, startLevel - 1);
+          for (let i = 0; i < bonusPicks; i++) {
+            const c = CARDS[i % CARDS.length];
+            this.mutRanks[c.id] = (this.mutRanks[c.id] || 0) + 1;
+            if (this.diffCfg.timedMutations) this.mutTimers[c.id] = this.diffCfg.mutationDuration;
+            if (c.id === 'armor') this.playerMaxHp += 35;
+          }
+          this.level = 1 + bonusPicks;
         }
-        this.level = 1 + bonusPicks;
       }
       const cfg = buildLevelConfig(startLevel);
       this.beginNextLevel(cfg, `CHECKPOINT LV ${startLevel}`, '#facc15');
@@ -1520,7 +1592,7 @@ export class RocheGame {
     if (this.spawnTimer > 1.3) {
       this.spawnTimer = 0;
       this.refillFood(this.levelCfg.foodCount);
-      this.refillHunters(this.levelCfg.hunterCount);
+      this.refillHunters(this.levelCfg.hunterCount + this.diffCfg.hunterCountBonus);
       if (this.isPlayerMoving()) {
         this.refillDust(36);
       }
@@ -1545,6 +1617,8 @@ export class RocheGame {
 
     this.syncSprites(dt, refreshRings);
     this.updateBossPulses(dt);
+    this.updateLasers(dt);
+    this.updateTimedMutations(dt);
     this.updateCamera(dt);
     this.drawTrail();
     this.drawEdgeRadar();
@@ -1675,8 +1749,122 @@ export class RocheGame {
     }
   }
 
+  private updateTimedMutations(dt: number): void {
+    if (!this.diffCfg.timedMutations) return;
+    let changed = false;
+    for (const c of CARDS) {
+      const rank = this.mutRanks[c.id] || 0;
+      if (rank <= 0) continue;
+      this.mutTimers[c.id] = (this.mutTimers[c.id] ?? this.diffCfg.mutationDuration) - dt;
+      if (this.mutTimers[c.id] <= 0) {
+        this.mutRanks[c.id] = rank - 1;
+        if (c.id === 'armor') {
+          this.playerMaxHp = Math.max(100, this.playerMaxHp - 35);
+          this.playerHp = Math.min(this.playerHp, this.playerMaxHp);
+        }
+        if (this.mutRanks[c.id] > 0) {
+          this.mutTimers[c.id] = this.diffCfg.mutationDuration;
+        } else {
+          delete this.mutTimers[c.id];
+        }
+        this.toast(`${c.name} EXPIRED!`, '#f59e0b');
+        changed = true;
+      }
+    }
+    this.skillBarAccum += dt;
+    if (changed || this.skillBarAccum >= 0.5) {
+      this.skillBarAccum = 0;
+      this.syncSkillBar();
+    }
+  }
+
+  private updateLasers(dt: number): void {
+    this.laserGfx.clear();
+    if (!this.diffCfg.lasers || !this.playerBody) return;
+
+    this.laserSpawnTimer += dt;
+    const pPos = this.playerBody.translation();
+    if (this.laserSpawnTimer >= this.diffCfg.laserInterval && this.lasers.length < 2) {
+      this.laserSpawnTimer = 0;
+      let shooterPos: { x: number; y: number } | null = null;
+      let bestDist = 960;
+      for (const ent of this.entities.values()) {
+        if (ent.kind !== 'hunter' && ent.kind !== 'planet') continue;
+        if (ent.kind === 'hunter' && ent.massScore <= this.playerMass * 1.02) continue;
+        const pos = ent.body.translation();
+        const d = Math.hypot(pPos.x - pos.x, pPos.y - pos.y);
+        if (d > 110 && d < bestDist) {
+          bestDist = d;
+          shooterPos = { x: pos.x, y: pos.y };
+        }
+      }
+      if (shooterPos) {
+        const dx = pPos.x - shooterPos.x;
+        const dy = pPos.y - shooterPos.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const reach = Math.min(1100, len + 260);
+        this.lasers.push({
+          x1: shooterPos.x,
+          y1: shooterPos.y,
+          x2: shooterPos.x + (dx / len) * reach,
+          y2: shooterPos.y + (dy / len) * reach,
+          timer: 0,
+          maxCharge: 0.78,
+          fired: false,
+          dmg: Math.round((14 + this.sector * 0.22) * (this.difficulty === 'brutal' ? 1.2 : 1)),
+        });
+      }
+    }
+
+    for (let i = this.lasers.length - 1; i >= 0; i--) {
+      const l = this.lasers[i];
+      l.timer += dt;
+      if (l.timer < l.maxCharge) {
+        const pulse = 0.35 + 0.45 * Math.abs(Math.sin(l.timer * 14));
+        this.laserGfx.moveTo(l.x1, l.y1);
+        this.laserGfx.lineTo(l.x2, l.y2);
+        this.laserGfx.stroke({ width: 2, color: 0xf43f5e, alpha: pulse });
+      } else if (l.timer < l.maxCharge + 0.18) {
+        if (!l.fired) {
+          l.fired = true;
+          audio.shatter(0.45);
+          const vx = l.x2 - l.x1;
+          const vy = l.y2 - l.y1;
+          const lenSq = vx * vx + vy * vy || 1;
+          const t = Math.max(0, Math.min(1, ((pPos.x - l.x1) * vx + (pPos.y - l.y1) * vy) / lenSq));
+          const cx = l.x1 + t * vx;
+          const cy = l.y1 + t * vy;
+          if (Math.hypot(pPos.x - cx, pPos.y - cy) < this.playerRadius + 6) {
+            this.takeDamage(l.dmg);
+            this.toast('LASER HIT! DODGE RED AIM LINES', '#f43f5e');
+          }
+        }
+        this.laserGfx.moveTo(l.x1, l.y1);
+        this.laserGfx.lineTo(l.x2, l.y2);
+        this.laserGfx.stroke({ width: 9, color: 0xf43f5e, alpha: 0.75 });
+        this.laserGfx.moveTo(l.x1, l.y1);
+        this.laserGfx.lineTo(l.x2, l.y2);
+        this.laserGfx.stroke({ width: 3, color: 0xffffff, alpha: 0.95 });
+      } else {
+        this.lasers.splice(i, 1);
+      }
+    }
+  }
+
   private updateBossPulses(dt: number): void {
-    const boss = this.planets.find((p) => p.spec.isBoss);
+    let boss = this.planets.find((p) => p.spec.isBoss);
+    if (!boss && this.diffCfg.allPlanetPulses && this.playerBody) {
+      const pPos = this.playerBody.translation();
+      let bestDist = 640;
+      for (const pe of this.planets) {
+        const bPos = pe.body.translation();
+        const d = Math.hypot(bPos.x - pPos.x, bPos.y - pPos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          boss = pe;
+        }
+      }
+    }
     if (!boss) return;
     this.bossPulseTimer += dt;
     const cycle = 4.6;
@@ -1687,7 +1875,10 @@ export class RocheGame {
       boss.crackRing.stroke({ width: 3, color: 0xf43f5e, alpha: 0.75 * (1 - t01 * 0.3) });
     }
     if (this.bossPulseTimer >= cycle) {
-      this.bossPulseTimer = 0;
+      this.lasers = [];
+    this.laserSpawnTimer = 0;
+    this.laserGfx.clear();
+    this.bossPulseTimer = 0;
       const bPos = boss.body.translation();
       const pPos = this.playerBody.translation();
       const dx = pPos.x - bPos.x;
@@ -1930,7 +2121,7 @@ export class RocheGame {
           dirX = -pos.x / (arenaDist || 1);
           dirY = -pos.y / (arenaDist || 1);
         }
-        const aiSpeed = (145 + Math.min(65, ent.massScore * 0.25)) * this.levelCfg.hunterSpeedMult;
+        const aiSpeed = (145 + Math.min(65, ent.massScore * 0.25)) * this.levelCfg.hunterSpeedMult * this.diffCfg.hunterSpeedScale;
         const cur = ent.body.linvel();
         ent.body.setLinvel(
           {
@@ -2113,9 +2304,9 @@ export class RocheGame {
         this.playerMass += 5;
         this.xp += 18;
         this.score += 180;
-        this.pendingCrystals += 3;
+        const gained = this.addScaledCrystals(3);
         this.particles.burst(pPos.x, pPos.y, 16, 180, 0xfacc15, 0.95);
-        this.spawnFloatText(pPos.x, pPos.y, '+3 💎 • +18 XP • +5 MASS', 0xfacc15);
+        this.spawnFloatText(pPos.x, pPos.y, `+${gained} 💎 • +18 XP • +5 MASS`, 0xfacc15);
         audio.fanfare();
         this.destroyEntity(ent.id);
         this.resizePlayerCollider();
@@ -2199,8 +2390,7 @@ export class RocheGame {
     this.xp += gainXp;
     this.score += gainScore;
     if (ent.variant === 'comet' || ent.variant === 'volatile') {
-      const cGain = ent.variant === 'comet' ? 3 : 2;
-      this.pendingCrystals += cGain;
+      const cGain = this.addScaledCrystals(ent.variant === 'comet' ? 3 : 2);
       this.spawnFloatText(pos.x, pos.y - 22, `+${cGain} 💎`, 0xfde047);
     }
     if (ent.kind !== 'shard') {
@@ -2264,9 +2454,9 @@ export class RocheGame {
       const bonusMass = Math.round(pe.spec.massReq * 0.35);
       this.playerMass += bonusMass;
       this.xp += 45;
-      this.score += pe.spec.massReq * 45;
+      this.score += Math.round(pe.spec.massReq * 45 * this.diffCfg.scoreMult);
       const crystalDrop = pe.spec.isBoss ? 15 : 2;
-      this.pendingCrystals += crystalDrop;
+      this.addScaledCrystals(crystalDrop);
       this.pendingPlanets++;
       if (pe.spec.isBoss) {
         this.flushPendingRewards(true);
@@ -2386,6 +2576,9 @@ export class RocheGame {
       btn.addEventListener('click', () => {
         if (performance.now() < this.modalLockUntil) return;
         this.mutRanks[c.id] = rank;
+        if (this.diffCfg.timedMutations) {
+          this.mutTimers[c.id] = this.diffCfg.mutationDuration;
+        }
         if (c.id === 'armor') {
           this.playerMaxHp += 35;
           this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 35);
@@ -2404,6 +2597,13 @@ export class RocheGame {
     this.xpNeed = Math.round(50 + this.level * 28 + Math.pow(this.level, 1.32) * 6);
     // Cap leftover XP so a big pickup never triggers cascading level-up popups
     this.xp = Math.min(this.xp, Math.floor(this.xpNeed * 0.45));
+
+    if (this.diffCfg.noMutations) {
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 8);
+      this.score += Math.round(250 * this.diffCfg.scoreMult);
+      this.toast('BRUTAL SURGE! +8 HP • +500 SCORE', '#f43f5e');
+      return;
+    }
 
     if (this.availableCards().length === 0) {
       this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 20);
@@ -2472,7 +2672,7 @@ export class RocheGame {
 
     const nextLv = this.sector + 1;
     const nextCfg = buildLevelConfig(nextLv);
-    this.pendingCrystals += 5;
+    const clearBonus = this.addScaledCrystals(5);
     this.flushPendingRewards(true);
     this.saveStats = recordRunProgress(this.score, this.playerMass, nextLv, this.consumePendingPlanets(), {
       ...this.buildCheckpointPayload(),
@@ -2485,7 +2685,7 @@ export class RocheGame {
       <div class="draft-kicker">LEVEL ${this.sector}/${MAX_GALAXY_LEVEL} CLEARED!</div>
       <h2>READY FOR LEVEL ${nextLv}?</h2>
       <div class="sector-stats">
-        <span><b>Bonus:</b> +5 💎</span>
+        <span><b>Bonus:</b> +${clearBonus} 💎</span>
         <span><b>Start Mass:</b> ${nextCfg.startMass + Math.round((this.saveStats.metaRanks.mass || 0) * 2.5)}</span>
         <span><b>Target:</b> ${nextCfg.planetCount} Planets</span>
         <span><b>Hull:</b> 100%</span>
@@ -2539,6 +2739,9 @@ export class RocheGame {
     this.floatTexts = [];
     this.planetContactCooldown.clear();
     this.minePlanetCooldown.clear();
+    this.lasers = [];
+    this.laserSpawnTimer = 0;
+    this.laserGfx.clear();
     this.bossPulseTimer = 0;
     this.hitstopTimer = 0;
     this.slingshotBoostTimer = 0;
@@ -2570,7 +2773,7 @@ export class RocheGame {
     this.spawnPlayer();
     this.spawnInitialPlanets();
     this.refillFood(cfg.foodCount);
-    this.refillHunters(cfg.hunterCount);
+    this.refillHunters(cfg.hunterCount + this.diffCfg.hunterCountBonus);
     this.refillDust(42);
     this.syncSkillBar();
     this.syncHud();
@@ -2951,10 +3154,16 @@ export class RocheGame {
 
   private syncSkillBar(): void {
     const chips: string[] = [];
+    if (this.diffCfg.noMutations) {
+      chips.push(`<span class="skill-chip" style="--c:#f43f5e"><b>💀</b> BRUTAL • HANGAR ONLY</span>`);
+    } else if (this.difficulty === 'hard') {
+      chips.push(`<span class="skill-chip" style="--c:#f59e0b"><b>⚡</b> OVERCLOCK 1.5x</span>`);
+    }
     for (const c of CARDS) {
       const r = this.mutRanks[c.id] || 0;
       if (r > 0) {
-        chips.push(`<span class="skill-chip" style="--c:${c.color}"><b>${c.icon}</b> ${c.name} <b>R${r}</b></span>`);
+        const timerTxt = this.diffCfg.timedMutations && this.mutTimers[c.id] !== undefined ? ` • ${Math.ceil(this.mutTimers[c.id])}s` : '';
+        chips.push(`<span class="skill-chip" style="--c:${c.color}"><b>${c.icon}</b> ${c.name} <b>R${r}${timerTxt}</b></span>`);
       }
     }
     this.skillBar.innerHTML = chips.join('');

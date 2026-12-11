@@ -1,5 +1,7 @@
 import { crazy } from './engine/crazy';
 
+export type DifficultyMode = 'easy' | 'hard' | 'brutal';
+
 export interface ActiveRunCheckpoint {
   level: number;
   score: number;
@@ -7,6 +9,7 @@ export interface ActiveRunCheckpoint {
   xp: number;
   xpNeed: number;
   mutRanks: Record<string, number>;
+  difficulty?: DifficultyMode;
 }
 
 export interface MetaUpgrades {
@@ -47,6 +50,7 @@ export interface SaveStats {
   metaRanks: MetaUpgrades;
   onboardingDone: boolean;
   selectedSkin: string;
+  difficulty?: DifficultyMode;
   activeRun: ActiveRunCheckpoint | null;
   updatedAt?: number;
 }
@@ -65,6 +69,7 @@ const DEFAULT_SAVE: SaveStats = {
   metaRanks: { ...DEFAULT_META },
   onboardingDone: false,
   selectedSkin: 'ice',
+  difficulty: 'easy',
   activeRun: null,
 };
 
@@ -136,6 +141,7 @@ export function loadSave(): SaveStats {
     },
     onboardingDone: !!(local?.onboardingDone || cloud?.onboardingDone),
     selectedSkin: (preferCloud ? cloud?.selectedSkin || local?.selectedSkin : local?.selectedSkin || cloud?.selectedSkin) || 'ice',
+    difficulty: (preferCloud ? cloud?.difficulty || local?.difficulty : local?.difficulty || cloud?.difficulty) || 'easy',
     activeRun: preferCloud ? (cloud?.activeRun ?? null) : (local?.activeRun ?? null),
     updatedAt: Math.max(localTs, cloudTs),
   };
@@ -225,6 +231,13 @@ export function incrementRuns(): SaveStats {
 export function setSelectedSkin(skinId: string): SaveStats {
   const cur = loadSave();
   cur.selectedSkin = skinId;
+  writeSave(cur);
+  return cur;
+}
+
+export function setDifficulty(mode: DifficultyMode): SaveStats {
+  const cur = loadSave();
+  cur.difficulty = mode;
   writeSave(cur);
   return cur;
 }
