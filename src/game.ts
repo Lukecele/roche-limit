@@ -171,6 +171,7 @@ export class RocheGame {
   private nextId = 1;
   private adInFlight = false;
   private lastRewardedAt = 0;
+  private lastMidgameAt = 0;
   private rewardedCount = 0;
   private pendingCrystals = 0;
   private pendingPlanets = 0;
@@ -2499,6 +2500,7 @@ export class RocheGame {
     launchBtn.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
       launchBtn.disabled = true;
+      if (crazy.isSdkReady()) launchBtn.textContent = 'LOADING...';
       this.runMidgameAd(() => this.beginNextLevel(nextCfg, '+5 💎 CLEAR BONUS', '#fde047'));
     });
     wrap.querySelector('#btn-sector-hangar')!.addEventListener('click', () => {
@@ -2707,6 +2709,7 @@ export class RocheGame {
     retryBtn.addEventListener('click', () => {
       if (performance.now() < this.modalLockUntil) return;
       retryBtn.disabled = true;
+      if (crazy.isSdkReady()) retryBtn.textContent = 'LOADING...';
       this.runMidgameAd(() => {
         this.dead = false;
         this.score = Math.round(this.score * 0.75);
@@ -3040,6 +3043,10 @@ export class RocheGame {
 
   private runMidgameAd(after: () => void): void {
     if (this.adInFlight) return;
+    if (!crazy.isSdkReady() || (this.lastMidgameAt > 0 && Date.now() - this.lastMidgameAt < 90000)) {
+      after();
+      return;
+    }
     this.adInFlight = true;
     let done = false;
     let started = false;
@@ -3055,11 +3062,12 @@ export class RocheGame {
     };
     const timer = window.setTimeout(() => {
       if (!started) finish();
-    }, 15000);
+    }, 4000);
     crazy.requestAd('midgame', {
       adStarted: () => {
         if (done) return;
         started = true;
+        this.lastMidgameAt = Date.now();
         window.clearTimeout(timer);
         this.paused = true;
         audio.setAdMuted(true);

@@ -6,6 +6,7 @@ export interface CgUser {
 }
 
 interface CrazySdkV3 {
+  environment?: 'local' | 'crazygames' | 'disabled';
   init: () => Promise<void>;
   data: {
     getItem: (key: string) => string | null;
@@ -62,6 +63,11 @@ class CrazyBridge {
     this.sdk = cg;
 
     const finishSetup = async () => {
+      if (cg.environment === 'disabled') {
+        this.sdk = null;
+        this.initialized = false;
+        return;
+      }
       this.initialized = true;
       if (!this.bootStopped) this.loadingStart();
       try {
