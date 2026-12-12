@@ -28,6 +28,7 @@ import {
   SKINS,
 } from './cards';
 import { crazy } from './engine/crazy';
+import { ng, NG_MEDALS } from './engine/ng';
 import {
   addCrystals,
   buyMetaUpgrade,
@@ -262,6 +263,7 @@ export class RocheGame {
         }),
         this.loadTextures(),
         fontsReady,
+        Promise.race([ng.init().catch(() => {}), new Promise<void>((r) => setTimeout(r, 2500))]),
       ]);
 
       this.saveStats = loadSave();
@@ -778,7 +780,7 @@ export class RocheGame {
         <button class="btn-hangar" id="btn-open-hangar">⚙ HANGAR</button>
       </div>
       <div style="margin-top:14px;display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap;">
-        ${!crazy.isSdkReady() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<a href="https://luca-celebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" id="btn-support-itch" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.4);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.1);">💛 Support on itch.io</a>' : ''}
+        ${!crazy.isSdkReady() && !ng.isActive() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<a href="https://luca-celebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" id="btn-support-itch" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.4);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.1);">💛 Support on itch.io</a>' : ''}
         <button type="button" id="btn-privacy-policy" style="background:none;border:none;color:#94a3b8;font-size:12px;text-decoration:underline;cursor:pointer;padding:4px 8px;">Privacy Policy</button>
       </div>
     `;
@@ -2463,10 +2465,12 @@ export class RocheGame {
       const crystalDrop = pe.spec.isBoss ? 15 : 2;
       this.addScaledCrystals(crystalDrop);
       this.pendingPlanets++;
+      ng.unlockMedal(NG_MEDALS.FIRST_PLANET, (name) => this.toast(`🏅 MEDAL: ${name}`, '#fde047'));
       if (pe.spec.isBoss) {
         this.flushPendingRewards(true);
         this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, this.consumePendingPlanets(), this.buildCheckpointPayload());
         crazy.happytime();
+        ng.unlockMedal(NG_MEDALS.BOSS_SLAYER, (name) => this.toast(`🏅 MEDAL: ${name}`, '#fde047'));
       }
       this.resizePlayerCollider();
 
@@ -2652,9 +2656,16 @@ export class RocheGame {
     this.modalLockUntil = performance.now() + 450;
     crazy.gameplayStop();
     audio.fanfare();
+    ng.postScore(this.score);
+    if (this.difficulty === 'hard') {
+      ng.unlockMedal(NG_MEDALS.OVERCLOCK, (name) => this.toast(`🏅 MEDAL: ${name}`, '#fde047'));
+    } else if (this.difficulty === 'brutal') {
+      ng.unlockMedal(NG_MEDALS.BRUTAL_SURVIVOR, (name) => this.toast(`🏅 MEDAL: ${name}`, '#fde047'));
+    }
 
     if (this.sector >= MAX_GALAXY_LEVEL) {
       crazy.happytime();
+      ng.unlockMedal(NG_MEDALS.GALACTIC_CONQUEROR, (name) => this.toast(`🏅 MEDAL: ${name}`, '#fde047'));
       this.flushPendingRewards(true);
       this.saveStats = recordRunProgress(this.score, this.playerMass, MAX_GALAXY_LEVEL, this.consumePendingPlanets(), null);
       this.dead = true;
@@ -2906,6 +2917,7 @@ export class RocheGame {
     this.clearActiveInputs();
     this.modalLockUntil = performance.now() + 450;
     crazy.gameplayStop();
+    ng.postScore(this.score);
     this.flushPendingRewards(true);
     this.saveStats = recordRunProgress(this.score, this.playerMass, this.sector, this.consumePendingPlanets(), this.buildCheckpointPayload());
     const wrap = document.createElement('div');
@@ -2927,7 +2939,7 @@ export class RocheGame {
         <button class="btn-hangar" id="btn-gameover-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals + this.pendingCrystals})</button>
         <button class="btn-restart" id="btn-restart-one">RESTART FROM LV 1</button>
       </div>
-      ${!crazy.isSdkReady() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<div style="margin-top:14px;text-align:center;"><a href="https://luca-celebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.35);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.08);">💛 Enjoying the game? Support on itch.io</a></div>' : ''}
+      ${!crazy.isSdkReady() && !ng.isActive() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<div style="margin-top:14px;text-align:center;"><a href="https://luca-celebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.35);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.08);">💛 Enjoying the game? Support on itch.io</a></div>' : ''}
     `;
     const retryBtn = wrap.querySelector<HTMLButtonElement>('#btn-retry-lv')!;
     retryBtn.addEventListener('click', () => {
