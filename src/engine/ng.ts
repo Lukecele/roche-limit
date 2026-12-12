@@ -1,17 +1,17 @@
 // Native Newgrounds.io v3 bridge (AES-128-CBC via Web Crypto, zero external scripts)
 
-const NG_APP_ID = '63391:mGL9INuI';
-const NG_AES_KEY_B64 = 'YJ3nI4BR16+BAgyoXRSt1Q==';
+const NG_APP_ID = '63394:Uwdk1huG';
+const NG_AES_KEY_B64 = 'qw6siEP4nlVc3Xybxn+kTw==';
 const NG_GATEWAY = 'https://www.newgrounds.io/gateway_v3.php';
 
-export const NG_SCOREBOARD_HIGH_SCORE = 16531;
+export const NG_SCOREBOARD_HIGH_SCORE = 16532;
 
 export const NG_MEDALS = {
-  FIRST_PLANET: 95487,
-  BOSS_SLAYER: 95488,
-  OVERCLOCK: 95489,
-  BRUTAL_SURVIVOR: 95490,
-  GALACTIC_CONQUEROR: 95491,
+  FIRST_PLANET: 95492,
+  BOSS_SLAYER: 95493,
+  OVERCLOCK: 95494,
+  BRUTAL_SURVIVOR: 95495,
+  GALACTIC_CONQUEROR: 95496,
 } as const;
 
 interface NgResponse {
