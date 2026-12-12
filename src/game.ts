@@ -777,7 +777,8 @@ export class RocheGame {
         ${contBtn}
         <button class="btn-hangar" id="btn-open-hangar">⚙ HANGAR</button>
       </div>
-      <div style="margin-top:14px;text-align:center;">
+      <div style="margin-top:14px;display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap;">
+        ${!crazy.isSdkReady() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<a href="https://lucacelebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" id="btn-support-itch" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.4);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.1);">💛 Support on itch.io</a>' : ''}
         <button type="button" id="btn-privacy-policy" style="background:none;border:none;color:#94a3b8;font-size:12px;text-decoration:underline;cursor:pointer;padding:4px 8px;">Privacy Policy</button>
       </div>
     `;
@@ -2926,6 +2927,7 @@ export class RocheGame {
         <button class="btn-hangar" id="btn-gameover-hangar">⚙ HANGAR (💎 ${this.saveStats.crystals + this.pendingCrystals})</button>
         <button class="btn-restart" id="btn-restart-one">RESTART FROM LV 1</button>
       </div>
+      ${!crazy.isSdkReady() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<div style="margin-top:14px;text-align:center;"><a href="https://lucacelebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.35);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.08);">💛 Enjoying the game? Support on itch.io</a></div>' : ''}
     `;
     const retryBtn = wrap.querySelector<HTMLButtonElement>('#btn-retry-lv')!;
     retryBtn.addEventListener('click', () => {
