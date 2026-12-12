@@ -783,6 +783,7 @@ export class RocheGame {
         ${!crazy.isSdkReady() && !ng.isActive() && !location.hostname.includes('itch') && !location.hostname.includes('hwcdn') ? '<a href="https://luca-celebrano.itch.io/roche-limit" target="_blank" rel="noopener noreferrer" id="btn-support-itch" style="color:#fde047;font-size:12px;font-weight:800;text-decoration:none;border:1px solid rgba(250,204,21,0.4);border-radius:999px;padding:5px 12px;background:rgba(250,204,21,0.1);">💛 Support on itch.io</a>' : ''}
         <button type="button" id="btn-privacy-policy" style="background:none;border:none;color:#94a3b8;font-size:12px;text-decoration:underline;cursor:pointer;padding:4px 8px;">Privacy Policy</button>
       </div>
+      <div style="margin-top:8px;font-size:10px;color:#64748b;text-align:center;">Music: "Drift in Space" (sn1per666) &amp; "Velocity" (baryiscool) • CC BY 3.0</div>
     `;
     if (cgUser) {
       const av = card.querySelector<HTMLImageElement>('#cg-avatar');

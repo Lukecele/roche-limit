@@ -20,28 +20,36 @@ class AudioEngine {
   private readonly maxVoices =
     typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 6 : 10;
 
-  // Persistent 3-voice ambient pad oscillators (no per-tick node allocation)
-  private musicTimer: number | null = null;
-  private musicMaster: GainNode | null = null;
-  private padOscA: OscillatorNode | null = null;
-  private padOscB: OscillatorNode | null = null;
-  private padOscC: OscillatorNode | null = null;
-  private musicStep = 0;
+  // Licensed CC-BY 3.0 Newgrounds Audio Portal background tracks
+  private musicTracks: Record<'ambient' | 'action', HTMLAudioElement> | null = null;
+  private activeMusicKey: 'ambient' | 'action' = 'ambient';
+  private musicStarted = false;
   private musicLevel = 1;
-  private musicDanger = false;
-  private musicOverdrive = false;
 
-  setMusicState(level: number, danger: boolean, overdrive: boolean) {
+  private getMusicKey(level: number): 'ambient' | 'action' {
+    return level % 5 === 0 || level % 2 === 0 ? 'action' : 'ambient';
+  }
+
+  private isMusicAudible(): boolean {
+    return this.isEnabled() && !this.pageHidden && !this.adMuted;
+  }
+
+  setMusicState(level: number, _danger: boolean, _overdrive: boolean) {
+    if (level === this.musicLevel) return;
     this.musicLevel = level;
-    this.musicDanger = danger;
-    this.musicOverdrive = overdrive;
+    const nextKey = this.getMusicKey(level);
+    if (nextKey === this.activeMusicKey) return;
+    this.activeMusicKey = nextKey;
+    if (this.musicStarted && this.musicTracks) {
+      this.syncMusicPlayback();
+    }
   }
 
   setForcedMute(muted: boolean) {
     this.forcedMute = muted;
     this.syncMasterGain();
     this.syncMusicGain();
-    if (!muted && this.isEnabled() && !this.musicTimer && this.ctx) {
+    if (!muted && this.isEnabled()) {
       this.startMusic();
     }
   }
@@ -56,7 +64,7 @@ class AudioEngine {
       this.fadeAndSuspend();
     } else {
       this.resumeAndFadeIn();
-      if (this.isEnabled() && !this.pageHidden && !this.musicTimer && this.ctx) {
+      if (this.isEnabled() && !this.pageHidden) {
         this.startMusic();
       }
     }
@@ -75,7 +83,7 @@ class AudioEngine {
     this.enabled = on;
     this.syncMasterGain();
     this.syncMusicGain();
-    if (this.isEnabled() && !this.adMuted && !this.pageHidden && !this.musicTimer && this.ctx) {
+    if (this.isEnabled() && !this.adMuted && !this.pageHidden) {
       this.startMusic();
     }
   }
@@ -115,9 +123,25 @@ class AudioEngine {
   }
 
   private syncMusicGain() {
-    if (this.musicMaster && this.ctx) {
-      const active = this.isEnabled() && !this.pageHidden && !this.adMuted;
-      this.musicMaster.gain.setTargetAtTime(active ? 0.045 : 0.0, this.ctx.currentTime, 0.15);
+    this.syncMusicPlayback();
+  }
+
+  private syncMusicPlayback() {
+    if (!this.musicTracks) return;
+    const active = this.isMusicAudible() && this.musicStarted;
+    for (const key of ['ambient', 'action'] as const) {
+      const track = this.musicTracks[key];
+      if (active && key === this.activeMusicKey) {
+        track.volume = 0.26;
+        if (track.paused) {
+          track.play().catch(() => {});
+        }
+      } else {
+        track.volume = 0;
+        if (!track.paused) {
+          track.pause();
+        }
+      }
     }
   }
 
@@ -337,77 +361,26 @@ class AudioEngine {
     });
   }
 
-  /** Persistent 3-voice ambient synth pad + gentle harmonic arp (zero node churn). */
+  /** Start licensed CC-BY background music tracks (Drift in Space & Velocity). */
   startMusic() {
-    const ctx = this.ensure(true);
-    if (!ctx || this.musicTimer !== null) return;
-
-    if (!this.musicMaster) {
-      const g = ctx.createGain();
-      g.gain.value = this.isEnabled() && !this.pageHidden && !this.adMuted ? 0.045 : 0.0;
-      g.connect(this.out());
-      this.musicMaster = g;
-
-      const oscA = ctx.createOscillator();
-      const oscB = ctx.createOscillator();
-      const oscC = ctx.createOscillator();
-      oscA.type = 'sine';
-      oscB.type = 'sine';
-      oscC.type = 'sine';
-      oscA.frequency.value = 164.81;
-      oscB.frequency.value = 220;
-      oscC.frequency.value = 329.63;
-      const gA = ctx.createGain();
-      const gB = ctx.createGain();
-      const gC = ctx.createGain();
-      gA.gain.value = 0.45;
-      gB.gain.value = 0.35;
-      gC.gain.value = 0.2;
-      oscA.connect(gA).connect(this.musicMaster);
-      oscB.connect(gB).connect(this.musicMaster);
-      oscC.connect(gC).connect(this.musicMaster);
-      oscA.start();
-      oscB.start();
-      oscC.start();
-      this.padOscA = oscA;
-      this.padOscB = oscB;
-      this.padOscC = oscC;
+    this.ensure(true);
+    if (typeof Audio === 'undefined') return;
+    if (!this.musicTracks) {
+      const makeTrack = (src: string) => {
+        const el = new Audio(src);
+        el.loop = true;
+        el.preload = 'none';
+        el.volume = 0;
+        return el;
+      };
+      this.musicTracks = {
+        ambient: makeTrack('./music/drift_in_space.mp3'),
+        action: makeTrack('./music/velocity.mp3'),
+      };
     }
-
-    const chords = [
-      [164.81, 220.0, [329.63, 440.0, 523.25]],
-      [174.61, 233.08, [293.66, 349.23, 440.0]],
-      [164.81, 196.0, [329.63, 392.0, 523.25]],
-      [164.81, 220.0, [261.63, 329.63, 392.0]],
-    ] as const;
-    const biomeSemitones = [0, 3, -1, 5, 1, 2, 4, 7];
-
-    const stepPad = () => {
-      if (
-        this.isEnabled() &&
-        !this.pageHidden &&
-        !this.adMuted &&
-        this.ctx &&
-        this.padOscA &&
-        this.padOscB &&
-        this.padOscC &&
-        this.ctx.state === 'running'
-      ) {
-        const now = this.ctx.currentTime;
-        const bar = Math.floor(this.musicStep / 3) % chords.length;
-        const arpIdx = this.musicStep % 3;
-        const c = chords[bar];
-        const semi = biomeSemitones[(this.musicLevel - 1) % biomeSemitones.length];
-        const pitchMult = Math.pow(2, semi / 12) * (this.musicOverdrive ? 1.122 : 1.0);
-        this.padOscA.frequency.setTargetAtTime(c[0] * pitchMult, now, 0.3);
-        this.padOscB.frequency.setTargetAtTime(c[1] * pitchMult * (this.musicDanger ? 1.06 : 1.0), now, 0.3);
-        this.padOscC.frequency.setTargetAtTime(c[2][arpIdx] * pitchMult, now, 0.14);
-        this.musicStep++;
-      }
-      this.musicTimer = window.setTimeout(stepPad, this.musicDanger ? 520 : 750);
-    };
-
-    stepPad();
+    this.musicStarted = true;
+    this.activeMusicKey = this.getMusicKey(this.musicLevel);
+    this.syncMusicPlayback();
   }
 }
 
